@@ -107,12 +107,13 @@ test('報價流程', async () => {
   assert.strictEqual((await api(B, 'GET', { op: 'quote', id: q1 })).data.param_vers.PL, 1, '舊報價保留當時版本');
 
   // 舊版參數（沒有承租人火災保額上限）→ init 另存新版本生效
-  await db.getPool().query(`UPDATE lb_param SET params = jsonb_set(params, '{riders}', (SELECT jsonb_agg(r - 'max_limit' - 'sanity_limit') FROM jsonb_array_elements(params->'riders') r)) WHERE grp = 'PL' AND version = 2`);
+  await db.getPool().query(`UPDATE lb_param SET params = jsonb_set(params, '{riders}', (SELECT jsonb_agg(r - 'max_limit' - 'sanity_limit' - 'eligible') FROM jsonb_array_elements(params->'riders') r)) WHERE grp = 'PL' AND version = 2`);
   r = await run('init', { method: 'GET' });
   assert.deepStrictEqual(r.data.upgraded, ['PL v3']);
   assert.deepStrictEqual((await run('init', { method: 'GET' })).data.upgraded, [], '只升級一次');
-  r = await api(B, 'POST', { op: 'calc', product: 'PL01', input: plInput({ riders: [{ code: 'TENANT', limit: 30000 }] }) });
+  r = await api(B, 'POST', { op: 'calc', product: 'PL01', input: plInput({ sites: [{ industry: 'P11', county: '新北市', area: 80, tenure: '承租' }], riders: [{ code: 'TENANT', limit: 30000 }] }) });
   assert.deepStrictEqual([r.data.result.status, r.data.vers.PL], ['需核保', 3]);
-  r = await api(B, 'POST', { op: 'calc', product: 'PL01', input: plInput({ riders: [{ code: 'TENANT', limit: 100000000 }] }) });
+  r = await api(B, 'POST', { op: 'calc', product: 'PL01', input: plInput({ sites: [{ industry: 'P11', county: '新北市', area: 80, tenure: '承租' }], riders: [{ code: 'TENANT', limit: 100000000 }] }) });
+  assert.match((await api(B, 'POST', { op: 'calc', product: 'PL01', input: plInput({ riders: [{ code: 'FOOD' }] }) })).data.result.errors.join(), /食品中毒責任附加條款：不適用/);
   assert.match(r.data.result.errors.join(), /萬元」為單位/);
 });

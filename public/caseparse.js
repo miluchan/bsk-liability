@@ -11,7 +11,7 @@
  *   要保人（被保險人）: 名稱、統編、聯絡人、電話、地址、Email
  *   保險期間與保額: 起日、迄日、每人、每事故、財損、最高（萬元）
  *   營業處所:
- *   1.處所名稱、縣市、行業、面積、員工數、年營業額(萬)、[自動灑水]、[火警自動警報]、[消防檢查缺失]、車位、泳池、招牌
+ *   1.處所名稱、縣市、行業、面積、員工數、年營業額(萬)、[自有|承租]、[自動灑水]、[火警自動警報]、[消防檢查缺失]、車位、泳池、招牌
  *   電梯明細:
  *   1.電梯名稱、用途類別、樓層數、載客人數
  *   員工名冊:
@@ -161,6 +161,8 @@
           const cty = counties.find((cc) => norm(cc) === norm(x));
           const ind = P.PL.industries.find((d) => norm(d.name) === norm(x) || d.code === x.toUpperCase());
           if (f) s[f[0]] = true;
+          else if (/^(承租|租用)$/.test(x)) s.tenure = '承租';
+          else if (/^自有$/.test(x)) s.tenure = '自有';
           else if (cty && !s.county) s.county = cty;
           else if (ind && !s.industry) s.industry = ind.code;
           else if (toNum(x) !== null) nums.push(toNum(x));
@@ -242,5 +244,47 @@
     return chk;
   }
 
-  return { parse, compare, splitCases, wan };
+  /** 文字 → 每個案例的原文 [{ name, text }]（存進案例庫用） */
+  function splitRaw(text) {
+    const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/);
+    const out = [];
+    let cur = null;
+    for (const l of lines) {
+      const m = l.trim().match(/^\[\s*案例\s*(.*?)\]$/);
+      if (m) { cur = { name: m[1].trim(), lines: [l.trim()] }; out.push(cur); continue; }
+      if (!cur) { if (!l.trim() || /^(#|\/\/)/.test(l.trim())) continue; cur = { name: '', lines: [] }; out.push(cur); }
+      cur.lines.push(l);
+    }
+    return out.map((c, i) => {
+      const name = c.name || `案例 ${i + 1}`;
+      const body = c.lines.join('\n').trim();
+      return { name, text: /^\[\s*案例/.test(body) ? body : `[案例 ${name}]\n${body}` };
+    });
+  }
+
+  /** 以實際計價結果產生 [預期結果]（設為基準）；保留原本的「包含」檢核 */
+  function expectFromResult(r, oldExpect = {}) {
+    const L = [`狀態: ${r.status}`];
+    if (r.premium !== null && r.premium !== undefined) L.push(`保費: ${r.premium}`);
+    if (r.main_premium !== null && r.main_premium !== undefined) L.push(`主保費: ${r.main_premium}`);
+    const rs = (r.riders || []).filter((x) => x.premium !== null && x.premium !== undefined);
+    if (rs.length) L.push(`附加條款保費: ${rs.map((x) => `${x.name}=${x.premium}`).join('、')}`);
+    if (r.legal && r.legal.basis) L.push(`法定最低: ${r.legal.basis.length ? `${r.legal.min.person}/${r.legal.min.accident}/${r.legal.min.property}/${r.legal.min.aggregate}` : '無'}`);
+    const keep = (arr, key, actual) => (arr || []).filter((x) => (actual || []).some((m) => m.includes(x))).forEach((x) => L.push(`${key}: ${x}`));
+    keep(oldExpect.errors, '錯誤包含', r.errors);
+    keep(oldExpect.uw, '核保包含', r.uw);
+    keep(oldExpect.warnings, '提醒包含', r.warnings);
+    if (r.status === '需修正' && !(oldExpect.errors || []).some((x) => (r.errors || []).some((m) => m.includes(x))) && (r.errors || [])[0]) L.push(`錯誤包含: ${r.errors[0]}`);
+    if (r.status === '需核保' && !(oldExpect.uw || []).some((x) => (r.uw || []).some((m) => m.includes(x))) && (r.uw || [])[0]) L.push(`核保包含: ${r.uw[0]}`);
+    return L;
+  }
+  /** 把案例原文的 [預期結果] 換成新內容 */
+  function replaceExpect(text, lines, note) {
+    const t = String(text || '');
+    const i = t.search(/^\s*\[\s*(預期|期望)結果\s*\]\s*$/m);
+    const head = (i >= 0 ? t.slice(0, i) : t).replace(/\s+$/, '');
+    return `${head}\n[預期結果]\n${note ? `# ${note}\n` : ''}${lines.join('\n')}\n`;
+  }
+
+  return { parse, compare, splitCases, splitRaw, expectFromResult, replaceExpect, wan };
 }));

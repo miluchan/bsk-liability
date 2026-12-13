@@ -6,6 +6,8 @@
   const taipei = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
   const roc = (iso) => { if (!iso) return ''; const [y, m, d] = String(iso).slice(0, 10).split('-'); return `${String(Number(y) - 1911).padStart(3, '0')}${m}${d}`; };
   const rocShow = (iso) => { const r = roc(iso); return r ? `${r.slice(0, 3)}/${r.slice(3, 5)}/${r.slice(5)}` : ''; };
+  /** 資料庫時間（UTC）→ 台北時間 'YYYY-MM-DD HH:MM' */
+  const tw = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? new Date(t + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : ''; };
   const isoOf = (r) => (/^\d{7}$/.test(r) ? `${Number(r.slice(0, 3)) + 1911}-${r.slice(3, 5)}-${r.slice(5, 7)}` : '');
   const addYear = (iso) => `${Number(iso.slice(0, 4)) + 1}${iso.slice(4)}`;
   const LIMITS = { person: '每一個人體傷（萬）', accident: '每一事故體傷（萬）', property: '每一事故財損（萬）', aggregate: '保險期間最高（萬）' };
@@ -57,6 +59,7 @@
     if (name === 'list') loadList().catch((e) => toast(e.message, true));
     if (name === 'uw') loadUw().catch((e) => toast(e.message, true));
     if (name === 'param') loadParams().catch((e) => toast(e.message, true));
+    if (name === 'test') loadTests().catch((e) => toast(e.message, true));
   }
   document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -77,7 +80,7 @@
     return p && p.industries ? all.filter((i) => p.industries.includes(i.code)) : all;
   };
 
-  function newSite() { const ind = industriesFor()[0]; return { name: '', county: '', industry: ind ? ind.code : '', area: '', staff: '', turnover: '' }; }
+  function newSite() { const ind = industriesFor()[0]; return { name: '', county: '', industry: ind ? ind.code : '', area: '', staff: '', turnover: '', tenure: '自有' }; }
   function newEl() { return { name: '', usage: 'B', floors: '', capacity: '' }; }
   function newStaff() { return grp() === 'EC' ? { name: '', job: '', cls: '1', limit: '' } : { name: '', job: '', cls: 'A', salary: '', labor: true }; }
 
@@ -168,6 +171,7 @@
       <td><input class="num" data-f="area" inputmode="decimal" value="${esc(s.area)}"></td>
       <td><input class="num" data-f="staff" inputmode="numeric" value="${esc(s.staff)}"></td>
       <td><input class="num" data-f="turnover" inputmode="numeric" value="${esc(s.turnover)}"></td>
+      <td><select data-f="tenure">${sel(s.tenure || '自有', [['自有', '自有'], ['承租', '承租']])}</select></td>
       <td class="fire"><label><input type="checkbox" data-f="sprinkler" ${s.sprinkler ? 'checked' : ''}> 自動灑水</label>
         <label><input type="checkbox" data-f="alarm" ${s.alarm ? 'checked' : ''}> 火警自動警報</label>
         <label><input type="checkbox" data-f="deficient" ${s.deficient ? 'checked' : ''}> 消防檢查缺失</label></td>
@@ -182,12 +186,13 @@
       if (!tr || !f) return;
       arr()[tr.dataset.i][f] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       if (f === 'county' || f === 'industry' || f === 'area') legalHint();
+      if (tbl.id === 'siteTbl' && ['industry', 'parking', 'pools', 'signs', 'tenure'].includes(f)) refreshRiders();
     });
     tbl.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'checkbox') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
     tbl.addEventListener('click', (e) => {
       const d = e.target.dataset.del;
       if (d === undefined) return;
-      arr().splice(Number(d), 1); render(); legalHint();
+      arr().splice(Number(d), 1); render(); legalHint(); if (tbl.id === 'siteTbl') refreshRiders();
     });
   }
   bindRows($('siteTbl'), () => S.sites, renderSites);
@@ -218,13 +223,42 @@
   };
 
   // ── 附加條款 ──
+  /** 附加條款適用條件（與計價引擎 riderIneligible 同一規則） */
+  function riderWhy(def) {
+    const e = def.eligible;
+    if (!e) return null;
+    const ind = (c) => META.params.PL.industries.find((x) => x.code === c) || {};
+    if (e.flag) return S.sites.some((s) => ind(s.industry)[e.flag]) ? null : e.text;
+    if (e.field && e.equals) return S.sites.some((s) => (s[e.field] || '自有') === e.equals) ? null : e.text;
+    if (e.field) return S.sites.some((s) => Number(s[e.field]) > 0) ? null : e.text;
+    return null;
+  }
+  /** 處所改變後：不適用的附加條款反灰、已勾的自動取消 */
+  function refreshRiders() {
+    if (grp() !== 'PL') return;
+    const dropped = [];
+    for (const r of META.params.PL.riders) {
+      const why = riderWhy(r);
+      const box = $('riderBox').querySelector(`[data-r="${r.code}"]`);
+      if (!box) continue;
+      box.disabled = Boolean(why);
+      box.closest('label').classList.toggle('off', Boolean(why));
+      box.closest('label').title = why ? `不適用：${why}` : '';
+      const tip = $('riderBox').querySelector(`[data-why="${r.code}"]`);
+      tip.textContent = why ? `（不適用：${why}）` : '';
+      if (why && S.riders[r.code]) { delete S.riders[r.code]; box.checked = false; dropped.push(r.name); }
+    }
+    if (dropped.length) toast(`已取消不適用的附加條款：${dropped.join('、')}`);
+  }
   function renderRiders() {
     $('riderBox').innerHTML = META.params.PL.riders.map((r) => {
       const on = S.riders[r.code];
       const desc = r.calc === 'pct' ? `主保費 ${r.rate * 100}%` : r.calc === 'per' ? `每${r.unit} ${num(r.rate)} 元（數量填在處所）` : r.calc === 'limit' ? `保額 × ${r.rate}` : `${num(r.rate)} 元`;
       return `<label><input type="checkbox" data-r="${r.code}" ${on ? 'checked' : ''}> ${esc(r.name)} <small>${esc(desc)}</small>
-        ${r.calc === 'limit' ? `<input class="num" data-rl="${r.code}" inputmode="numeric" placeholder="保險金額" value="${esc(on && on.limit ? on.limit : '')}"> 萬元 <small class="conv" data-cv="${r.code}">${esc(wanText(on && on.limit))}</small>` : ''}</label>`;
+        ${r.calc === 'limit' ? `<input class="num" data-rl="${r.code}" inputmode="numeric" placeholder="保險金額" value="${esc(on && on.limit ? on.limit : '')}"> 萬元 <small class="conv" data-cv="${r.code}">${esc(wanText(on && on.limit))}</small>` : ''}
+        <small class="why" data-why="${r.code}"></small></label>`;
     }).join('');
+    refreshRiders();
   }
   /** 萬元 → 「＝ 1 億 2,000 萬元」，避免把元當萬元輸入 */
   function wanText(v) {
@@ -238,7 +272,7 @@
     if (!c) return;
     const box = $('riderBox').querySelector(`[data-r="${c}"]`);
     const lim = $('riderBox').querySelector(`[data-rl="${c}"]`);
-    if (e.target.dataset.rl && e.target.value) box.checked = true;
+    if (e.target.dataset.rl && e.target.value && !box.disabled) box.checked = true;
     if (e.target.dataset.rl) $('riderBox').querySelector(`[data-cv="${c}"]`).textContent = wanText(e.target.value);
     S.riders = { ...S.riders };
     if (box.checked) S.riders[c] = { code: c, ...(lim ? { limit: Number(lim.value) || null } : {}) }; else delete S.riders[c];
@@ -454,6 +488,13 @@
     if (!c.product) { toast(c.errors.join('；') || '案例沒有商品', true); return; }
     loadIntoForm({ id: null, quote_no: '', status: '', product: c.product, insured: c.insured, input: c.input, result: null });
     $('caseBox').innerHTML = `<p><b>案例：</b>${esc(c.name)}</p>${parseMsgs(c)}`;
+    // 畫面會自動取消不適用的附加條款；測試時仍送去計價，驗證後端也會擋
+    const dropped = (c.input.riders || []).filter((r) => !S.riders[r.code]);
+    if (dropped.length) {
+      dropped.forEach((r) => { S.riders[r.code] = r; });
+      const names = dropped.map((r) => (META.params.PL.riders.find((x) => x.code === r.code) || {}).name || r.code);
+      $('caseBox').innerHTML += `<p class="hint">畫面已擋下不適用的附加條款：${esc(names.join('、'))}（測試仍送計價，驗證後端檢核）</p>`;
+    }
     if (c.errors.length) return;
     await new Promise((r) => setTimeout(r, 50));
     const d = await post({ op: 'calc', product: $('qProduct').value, input: collect() }); // 用畫面上的值計價，驗證「帶入」也正確
@@ -537,7 +578,7 @@
     $('listBox').innerHTML = rows.length ? `<div class="wrap"><table class="t"><thead><tr><th>報價單號</th><th>商品</th><th>要保人</th><th>保險期間</th><th class="n">試算保費</th><th class="n">確定保費</th><th>狀態</th>${me.type === 'E' ? '<th>業代</th>' : ''}<th>更新</th><th></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td class="mono">${esc(r.quote_no)}</td><td>${esc(r.product_name)}</td><td>${esc(r.insured_name)}</td><td>${rocShow(r.period_from)}～${rocShow(r.period_to)}</td>
         <td class="n">${num(r.premium)}</td><td class="n money">${num(r.final_premium)}</td><td>${tag(r.status)}</td>${me.type === 'E' ? `<td>${esc(r.agent_code)}</td>` : ''}
-        <td class="mini">${esc(String(r.updated_at || '').slice(0, 16).replace('T', ' '))}</td>
+        <td class="mini">${esc(tw(r.updated_at))}</td>
         <td><button type="button" class="small" data-open="${r.id}">${EDITABLE.includes(r.status) ? '修改' : '查看'}</button> <button type="button" class="small" data-view="${r.id}">明細</button></td></tr>`).join('')}
       </tbody></table></div>` : empty('沒有報價單');
   }
@@ -573,7 +614,7 @@
       <p class="mini">${esc(lim)}${inp.deductible ? `　自負額 ${num(inp.deductible)} 元` : ''}　費率版本：${esc(Object.entries(q.param_vers || {}).map(([k, v]) => `${k} v${v}`).join('、'))}</p>
       ${q.final_premium !== null ? `<p>確定保費：<b class="money">NT$ ${num(q.final_premium)}</b>${q.uw_note ? `　核保意見：${esc(q.uw_note)}` : ''}</p>` : (q.uw_note ? `<p>核保意見：${esc(q.uw_note)}</p>` : '')}
       ${resultHtml(q.result, g)}${uw}
-      <details class="mt"><summary>處理紀錄</summary><table class="t">${q.logs.map((l) => `<tr><td class="mini">${esc(String(l.at).slice(0, 16).replace('T', ' '))}</td><td>${esc(l.action)}</td><td>${esc(l.user_code)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></details>
+      <details class="mt"><summary>處理紀錄</summary><table class="t">${q.logs.map((l) => `<tr><td class="mini">${esc(tw(l.at))}</td><td>${esc(l.action)}</td><td>${esc(l.user_code)}</td><td>${esc(l.note)}</td></tr>`).join('')}</table></details>
       <div class="acts">${actions.join('')}</div>`, true);
     $('mBody').querySelector('.acts:last-child').addEventListener('click', (e) => {
       const a = e.target.dataset.a;
@@ -618,7 +659,7 @@
     const rows = await get('params');
     $('paramBox').innerHTML = `<table class="t"><thead><tr><th>群組</th><th class="n">版本</th><th>生效日</th><th>狀態</th><th>說明</th><th>建立</th><th></th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.grp} ${GRP_NAME[r.grp] || ''}</td><td class="n">v${r.version}</td><td>${rocShow(r.eff_date)}</td><td>${tag(r.status)}${META.versions[r.grp] === r.version ? ' <span class="mini">使用中</span>' : ''}</td>
-        <td>${esc(r.note)}</td><td class="mini">${esc(r.created_by)} ${esc(String(r.created_at).slice(0, 10))}</td><td><button type="button" class="small" data-p="${r.id}">${r.status === '草稿' ? '編輯' : '查看'}</button></td></tr>`).join('')}</tbody></table>`;
+        <td>${esc(r.note)}</td><td class="mini">${esc(r.created_by)} ${esc(tw(r.created_at).slice(0, 10))}</td><td><button type="button" class="small" data-p="${r.id}">${r.status === '草稿' ? '編輯' : '查看'}</button></td></tr>`).join('')}</tbody></table>`;
   }
   $('paramBox').addEventListener('click', async (e) => {
     if (!e.target.dataset.p) return;
@@ -630,7 +671,7 @@
         <textarea id="pJson" class="json mt" ${draft ? '' : 'readonly'}>${esc(JSON.stringify(p.params, null, 2))}</textarea>
         <div class="acts">${draft ? `<button type="button" data-a="save" class="primary">儲存草稿</button>
           <label>生效日 <input id="pEff" class="d7" maxlength="7" value="${roc(taipei())}"></label><button type="button" data-a="on">設為生效</button>
-          <button type="button" data-a="del" class="danger">刪除草稿</button>` : '<button type="button" data-a="new" class="primary">另存新草稿</button>'}</div>`, true);
+          <button type="button" data-a="del" class="danger">刪除草稿</button><button type="button" data-a="test">用此草稿執行測試</button>` : '<button type="button" data-a="new" class="primary">另存新草稿</button>'}</div><div id="pTest"></div>`, true);
       $('mBody').querySelector('.acts').addEventListener('click', (ev) => {
         const a = ev.target.dataset.a;
         if (!a) return;
@@ -644,11 +685,194 @@
             META = { ...META, ...(await get('meta')) };
           }
           if (a === 'del') { if (!confirm('刪除這個草稿？')) return; await post({ op: 'paramdel', id: p.id }); }
+          if (a === 'test') {
+            await post({ op: 'paramsave', id: p.id, grp: p.grp, params: $('pJson').value, note: $('pNote').value });
+            const d = await api('/api/test', { method: 'POST', body: { op: 'run', draft_id: p.id } });
+            $('pTest').innerHTML = `<p class="hint mt">用草稿參數重算全部啟用案例（不影響案例的最近結果）。「不符」就是這次改費率會改變結果的案例，請確認是否符合預期。</p>${runHtml(d)}`;
+            return;
+          }
           if (a === 'save') toast('已儲存');
           closeModal(); loadParams();
         });
       });
     } catch (err) { toast(err.message, true); }
+  });
+
+  // ═════════ 測試案例庫（常態測試：AI 產生、匯入、執行、基準、紀錄） ═════════
+  const tget = (op, params = {}) => api(`/api/test?${new URLSearchParams({ op, ...params })}`);
+  const tpost = (body) => api('/api/test', { method: 'POST', body });
+  let TCASES = [];
+  const lastTag = (c) => {
+    if (!c.last_run_at) return '<span class="mini">未執行</span>';
+    const t = `<br><span class="mini">${esc(tw(c.last_run_at).slice(5))}</span>`;
+    if (c.last_pass === true) return `<span class="okc">✔ 通過</span>${t}`;
+    if (c.last_pass === false) return `<span class="bad">✘ 不符</span>${t}`;
+    return `<span class="mini">未設基準</span>${t}`;
+  };
+  async function loadTests() {
+    const d = await tget('cases', { suite: $('tSuite').value, status: $('tStatus').value });
+    TCASES = d.cases;
+    const cur = $('tSuite').value;
+    $('tSuite').innerHTML = `<option value="">全部</option>${d.suites.map((x) => `<option value="${esc(x.suite)}">${esc(x.suite)}（${x.active}/${x.n}）</option>`).join('')}`;
+    $('tSuite').value = d.suites.some((x) => x.suite === cur) ? cur : '';
+    $('tList').innerHTML = TCASES.length ? `<div class="wrap"><table class="t"><thead><tr><th><input type="checkbox" id="tAll"></th><th>案例組</th><th>案例</th><th>商品</th><th>來源</th><th>狀態</th><th>最近結果</th><th>實際</th><th></th></tr></thead><tbody>
+      ${TCASES.map((c) => { const r = c.last_detail && c.last_detail.result; return `<tr class="${c.last_pass === false ? 'bad' : ''}"><td><input type="checkbox" class="tck" value="${c.id}"></td><td>${esc(c.suite)}</td><td>${esc(c.name)}</td><td>${esc(c.product)}</td><td>${esc(c.source)}</td><td>${tag(c.status)}</td>
+        <td>${lastTag(c)}</td><td class="mini">${r ? `${esc(r.status)} ${r.premium === null ? '' : num(r.premium)}` : ''}</td>
+        <td><button type="button" class="small" data-tv="${c.id}">明細</button> <button type="button" class="small" data-tf="${c.id}">帶入畫面</button></td></tr>`; }).join('')}
+      </tbody></table></div>` : empty('案例庫是空的：按「AI 產生案例」或「匯入案例」開始');
+    const all = $('tAll');
+    if (all) all.onchange = () => document.querySelectorAll('.tck').forEach((x) => { x.checked = all.checked; });
+  }
+  const checked = () => [...document.querySelectorAll('.tck:checked')].map((x) => Number(x.value));
+  $('tSuite').onchange = () => loadTests().catch((e) => toast(e.message, true));
+  $('tStatus').onchange = $('tSuite').onchange;
+
+  function runHtml(d) {
+    const bad = d.detail.filter((x) => x.pass === false);
+    const nob = d.detail.filter((x) => x.pass === null);
+    return `<div class="chk ${d.failed ? 'fail' : 'pass'}"><b>${esc(d.scope)}｜${esc(d.params_note)}：通過 ${d.passed}／不符 ${d.failed}／未設基準 ${d.nobase}（共 ${d.total}）</b>
+      ${bad.length ? `<table class="t mt"><thead><tr><th>案例</th><th>不符項目</th><th></th></tr></thead><tbody>${bad.map((x) => `<tr class="bad"><td>${esc(x.name)}</td><td>${x.fails.map((f) => `${esc(f.item)}：預期 ${esc(show(f.expect))}，實際 ${esc(show(f.actual))}`).join('<br>')}</td><td><button type="button" class="small" data-tv="${x.id}">明細</button></td></tr>`).join('')}</tbody></table>` : ''}
+      ${nob.length ? `<p class="mini mt">未設基準：${nob.map((x) => `${esc(x.name)}（${esc(x.status || '')} ${x.premium === null ? '' : num(x.premium)}）`).join('、')}　→ 確認實際結果正確後勾選按「確認並設為基準」</p>` : ''}</div>`;
+  }
+  async function doRun(body, btn) {
+    const old = btn.textContent;
+    btn.textContent = '執行中…';
+    try {
+      const d = await tpost({ op: 'run', ...body });
+      $('tRunBox').innerHTML = runHtml(d);
+      if (!body.draft_id) await loadTests();
+      return d;
+    } finally { btn.textContent = old; }
+  }
+  $('tRunAll').onclick = (e) => busy(e.target, () => doRun({ suite: $('tSuite').value }, e.target));
+  $('tRunSel').onclick = (e) => busy(e.target, async () => { const ids = checked(); if (!ids.length) throw new Error('請勾選案例'); await doRun({ ids }, e.target); });
+  $('tBase').onclick = (e) => busy(e.target, async () => {
+    const ids = checked();
+    if (!ids.length) throw new Error('請勾選案例');
+    if (!confirm(`以目前生效參數的計算結果，作為這 ${ids.length} 個案例的預期結果並啟用？\n請先確認實際結果是正確的。`)) return;
+    const d = await tpost({ op: 'baseline', ids });
+    toast(`已設基準 ${d.done.length} 案${d.bad.length ? `；無法設定：${d.bad.join('；')}` : ''}`, d.bad.length > 0);
+    await loadTests();
+  });
+  const setSt = (st) => (e) => busy(e.target, async () => { const ids = checked(); if (!ids.length) throw new Error('請勾選案例'); await tpost({ op: 'status', ids, status: st }); toast(`已${st} ${ids.length} 案`); await loadTests(); });
+  $('tOn').onclick = setSt('啟用');
+  $('tOff').onclick = setSt('停用');
+  $('tDel').onclick = (e) => busy(e.target, async () => { const ids = checked(); if (!ids.length) throw new Error('請勾選案例'); if (!confirm(`刪除 ${ids.length} 個案例？`)) return; await tpost({ op: 'delete', ids }); await loadTests(); });
+  $('tExport').onclick = (e) => busy(e.target, async () => { const d = await tget('export', { suite: $('tSuite').value }); download(`測試案例_${$('tSuite').value || '全部'}_${roc(taipei())}.txt`, d.text, 'text/plain'); });
+
+  // 明細／編輯
+  async function viewCase(id) {
+    const c = await tget('case', { id });
+    const det = c.last_detail;
+    const r = det && det.result;
+    modal(`${c.suite}｜${c.name}`, `<div class="bar"><label>案例組 <input id="tcSuite" value="${esc(c.suite)}" maxlength="40"></label><label class="grow">名稱 <input id="tcName" value="${esc(c.name)}" maxlength="120" style="width:100%"></label>${tag(c.status)}<span class="mini">${esc(c.source)}・${esc(c.created_by || '')}</span></div>
+      <textarea id="tcBody" class="json mt" style="min-height:300px">${esc(c.body)}</textarea>
+      ${det ? `<h4>最近執行（${esc(tw(c.last_run_at))}）</h4>${det.chk && det.chk.length ? checkHtml(det.chk) : '<p class="hint">沒有預期結果：確認下面的實際結果正確後，可按「設為基準」。</p>'}
+        ${r ? `<p>實際：<b>${esc(r.status)}</b>　保費 ${r.premium === null ? '—' : num(r.premium)}</p>${(r.errors || []).length ? `<ul class="msgs err">${r.errors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${(r.uw || []).length ? `<ul class="msgs uw">${r.uw.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${(r.warnings || []).length ? `<ul class="msgs warn">${r.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}` : ''}` : '<p class="hint">尚未執行。</p>'}
+      <div class="acts"><button type="button" class="primary" data-a="save">儲存</button><button type="button" data-a="run">執行</button><button type="button" data-a="base">設為基準</button><button type="button" data-a="fill">帶入畫面</button></div>`, true);
+    $('mBody').querySelector('.acts').onclick = (e) => {
+      const a = e.target.dataset.a;
+      if (!a) return;
+      busy(e.target, async () => {
+        if (a === 'fill') { closeModal(); return fillCase($('tcBody').value); }
+        if (a === 'save' || a === 'run' || a === 'base') {
+          if ($('tcBody').value !== c.body || $('tcName').value !== c.name || $('tcSuite').value !== c.suite) {
+            const x = await tpost({ op: 'save', id: c.id, name: $('tcName').value, suite: $('tcSuite').value, body: $('tcBody').value });
+            if (x.warnings.length) toast(`已儲存；解析提醒：${x.warnings.join('；')}`, true); else if (a === 'save') toast('已儲存');
+          }
+        }
+        if (a === 'run') await tpost({ op: 'run', ids: [c.id] });
+        if (a === 'base') { if (!confirm('以目前結果作為預期結果並啟用？')) return; await tpost({ op: 'baseline', ids: [c.id] }); }
+        await loadTests();
+        if (a === 'save') closeModal(); else viewCase(c.id);
+      });
+    };
+  }
+  async function fillCase(text) {
+    const [c] = CaseParse.parse(text, caseMeta());
+    if (!c) throw new Error('案例無法解析');
+    await applyCase(c);
+  }
+  document.addEventListener('click', (e) => {
+    const v = e.target.dataset.tv, f = e.target.dataset.tf;
+    if (v) { if (!$('modal').classList.contains('hidden')) closeModal(); viewCase(Number(v)).catch((err) => toast(err.message, true)); }
+    if (f) busy(e.target, async () => { const c = await tget('case', { id: f }); await fillCase(c.body); });
+  });
+  $('tNew').onclick = () => {
+    modal('新增測試案例', `<div class="bar"><label>案例組 <input id="tnSuite" value="${esc($('tSuite').value || '一般')}" maxlength="40"></label></div>
+      <textarea id="tnBody" class="json mt" style="min-height:300px">[案例 新案例]
+商品: PL01
+要保人（被保險人）: 測試商行
+保險期間與保額: 1160101、1170101、100、400、100、1000
+營業處所:
+1.本店、新北市、一般零售店舖、80、自有
+自負額與試算: 2500
+[預期結果]
+狀態: 可投保
+</textarea><div class="acts"><button type="button" class="primary" id="tnOk">儲存</button></div>`, true);
+    $('tnOk').onclick = (e) => busy(e.target, async () => { await tpost({ op: 'save', suite: $('tnSuite').value, body: $('tnBody').value }); closeModal(); await loadTests(); });
+  };
+
+  // 匯入
+  function importModal(title, text, suite, source, after) {
+    modal(title, `<p class="hint">一段文字可含多個案例（用 <code>[案例 名稱]</code> 分隔）。匯入後為「草稿」；有 [預期結果] 的可直接啟用，沒有的請執行後「確認並設為基準」。</p>
+      <div class="bar"><label>案例組 <input id="tiSuite" value="${esc(suite)}" maxlength="40"></label>
+        <label class="filebtn secondary">選擇案例檔<input type="file" id="tiFile" accept=".txt,text/plain" hidden></label><span id="tiInfo" class="mini"></span></div>
+      <textarea id="tiTxt" class="json mt" style="min-height:300px">${esc(text || '')}</textarea>
+      <div id="tiParse"></div>
+      <div class="acts"><button type="button" id="tiCheck">檢查格式</button><button type="button" class="primary" id="tiOk">存入案例庫</button></div>`, true);
+    const check = () => {
+      const cs = CaseParse.parse($('tiTxt').value, caseMeta());
+      $('tiParse').innerHTML = cs.length ? `<table class="t mt"><thead><tr><th>案例</th><th>商品</th><th>預期</th><th>解析</th></tr></thead><tbody>${cs.map((c) => `<tr class="${c.errors.length ? 'bad' : ''}"><td>${esc(c.name)}</td><td>${esc(c.product || '')}</td><td>${esc(c.expect.status || '（無）')}</td><td>${c.errors.length ? esc(c.errors.join('；')) : c.warnings.length ? `<span class="mini">${esc(c.warnings.join('；'))}</span>` : '正常'}</td></tr>`).join('')}</tbody></table>` : empty('沒有讀到案例');
+    };
+    if (text) check();
+    $('tiFile').onchange = async (e) => { const f = e.target.files[0]; if (f) { $('tiTxt').value = await f.text(); $('tiInfo').textContent = f.name; check(); } };
+    $('tiCheck').onclick = check;
+    $('tiOk').onclick = (e) => busy(e.target, async () => {
+      const d = await tpost({ op: 'import', text: $('tiTxt').value, suite: $('tiSuite').value, source });
+      closeModal();
+      $('tSuite').value = d.suite;
+      await loadTests();
+      if (d.skipped.length) toast(`存入 ${d.saved.length} 案；略過 ${d.skipped.length} 案：${d.skipped.map((x) => `${x.name}（${x.errors[0]}）`).join('；')}`, true);
+      else toast(`已存入 ${d.saved.length} 案（草稿）`);
+      if (after && d.saved.length) await after(d.saved.map((x) => x.id));
+    });
+  }
+  $('tImport').onclick = () => importModal('匯入測試案例', '', $('tSuite').value || '一般', '匯入');
+
+  // AI 產生
+  const FOCUS = ['附加條款適用條件（不適用要擋）', '各縣市法定最低保額邊界', '面積、員工、營業額級距邊界', '送核保條件', '輸入錯誤與不合理資料', '員工名冊異常', '短期與自負額'];
+  $('tAi').onclick = () => {
+    const prods = META.products.filter((p) => p.enabled);
+    modal('AI 產生測試案例', `<p class="hint">AI 依目前生效的費率、行業、附加條款與法定保額規則產生案例，只寫預期狀態與訊息，不寫保費；保費由系統計算、你確認後設為基準。案例使用虛構資料。</p>
+      <div class="grid4"><label>商品<select id="aiProd"><option value="">不限（混合）</option>${prods.map((p) => `<option value="${p.code}">${p.code} ${esc(p.name)}</option>`).join('')}</select></label>
+        <label>案例數<input id="aiCount" type="number" min="1" max="10" value="5"></label>
+        <label class="span2">存入案例組<input id="aiSuite" value="AI-${roc(taipei())}" maxlength="40"></label></div>
+      <label class="mt" style="display:block">測試重點<textarea id="aiFocus" class="json" style="min-height:80px" placeholder="例：餐飲業在各縣市的法定最低保額，含剛好等於面積門檻的情況"></textarea></label>
+      <div class="bar" id="aiChips">${FOCUS.map((f) => `<button type="button" class="small secondary" data-fc="${esc(f)}">${esc(f)}</button>`).join('')}</div>
+      <div class="acts"><button type="button" class="primary" id="aiGo">產生</button></div>`, true);
+    $('aiChips').onclick = (e) => { if (e.target.dataset.fc) $('aiFocus').value += ($('aiFocus').value ? '；' : '') + e.target.dataset.fc; };
+    $('aiGo').onclick = (e) => busy(e.target, async () => {
+      e.target.textContent = 'AI 產生中（約 20～50 秒）…';
+      try {
+        const suite = $('aiSuite').value;
+        const d = await tpost({ op: 'ai', product: $('aiProd').value, count: $('aiCount').value, focus: $('aiFocus').value });
+        importModal(`AI 產生的案例（${d.cases.length} 個，請檢視修改後存入）`, d.text, suite, 'AI', async (ids) => {
+          $('tRunBox').innerHTML = '<p class="hint">執行剛存入的案例…</p>';
+          const r = await tpost({ op: 'run', ids });
+          $('tRunBox').innerHTML = runHtml(r);
+          await loadTests();
+        });
+      } finally { e.target.textContent = '產生'; }
+    });
+  };
+
+  // 執行紀錄
+  $('tRuns').onclick = (e) => busy(e.target, async () => {
+    const rows = await tget('runs');
+    modal('測試執行紀錄', rows.length ? `<table class="t"><thead><tr><th>時間</th><th>範圍</th><th>參數</th><th class="n">通過</th><th class="n">不符</th><th class="n">未設基準</th><th>執行者</th><th></th></tr></thead><tbody>
+      ${rows.map((r) => `<tr class="${r.failed ? 'bad' : ''}"><td>${esc(tw(r.run_at))}</td><td>${esc(r.scope)}</td><td>${esc(r.params_note)}</td><td class="n">${r.passed}</td><td class="n">${r.failed}</td><td class="n">${r.nobase}</td><td>${esc(r.run_by)}</td><td><button type="button" class="small" data-rid="${r.id}">結果</button></td></tr>`).join('')}</tbody></table><div id="runDet"></div>` : empty('還沒有執行紀錄'), true);
+    $('mBody').onclick = (ev) => { const id = ev.target.dataset.rid; if (id) busy(ev.target, async () => { $('runDet').innerHTML = runHtml(await tget('run', { id })); }); };
   });
 
   // ═════════ 列印報價單 ═════════
@@ -666,7 +890,7 @@
     let area = $('printArea');
     if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
     area.innerHTML = `<h1>藍天產物保險股份有限公司　報價單</h1>
-      <p style="text-align:center">${esc(q.product_name)}　報價單號 ${esc(q.quote_no)}　報價日 ${rocShow(String(q.created_at).slice(0, 10))}</p>
+      <p style="text-align:center">${esc(q.product_name)}　報價單號 ${esc(q.quote_no)}　報價日 ${rocShow(tw(q.created_at).slice(0, 10))}</p>
       <h2>要保人／被保險人</h2><p>${esc(q.insured.name)}　統一編號 ${esc(q.insured.tax_id || '')}　${esc(q.insured.address || '')}</p>
       <h2>保險期間</h2><p>民國 ${rocShow(inp.period_from)} 中午 12 時起至 ${rocShow(inp.period_to)} 中午 12 時止</p>
       ${lim ? `<h2>保險金額</h2>${lim}` : ''}${inp.deductible ? `<p>每一事故自負額 NT$ ${num(inp.deductible)}</p>` : ''}

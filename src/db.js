@@ -38,6 +38,26 @@ const taipeiToday = () => new Date(Date.now() + 8 * 3600000).toISOString().slice
 const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PARAM_GROUPS = Object.keys(R.DEFAULT_PARAMS); // PL EL EM EC SHORT LEGAL
 
+/** 把預設參數有、目前參數沒有的欄位補上（第一層欄位；riders/classes/industries 依 code 對應逐筆補） */
+function fillMissing(cur, def) {
+  const merged = { ...cur };
+  const added = [];
+  for (const [k, v] of Object.entries(def || {})) {
+    if (!(k in merged)) { merged[k] = v; added.push(k); continue; }
+    if (['riders', 'classes', 'industries'].includes(k) && Array.isArray(v) && Array.isArray(merged[k])) {
+      merged[k] = merged[k].map((x) => {
+        const d = v.find((y) => y.code === x.code);
+        if (!d) return x;
+        const miss = Object.keys(d).filter((kk) => !(kk in x));
+        if (!miss.length) return x;
+        added.push(...miss.map((kk) => `${x.code}.${kk}`));
+        return { ...Object.fromEntries(miss.map((kk) => [kk, d[kk]])), ...x };
+      });
+    }
+  }
+  return { merged, added };
+}
+
 async function init() {
   await getPool().query(SCHEMA);
   const seeded = [];
@@ -49,16 +69,16 @@ async function init() {
       seeded.push(g);
     }
   }
-  // v0.2：承租人火災附加條款加上保額上限（自動報價 2 億、合理上限 100 億）；舊參數另存新版本生效，不改原版本
+  // 程式新增的參數欄位（例如附加條款適用條件、最低工資）：目前生效版本缺少時，另存新版本生效，不改原版本
   const upgraded = [];
   const { params, vers } = await activeParams();
-  const ten = (params.PL.riders || []).find((r) => r.code === 'TENANT');
-  if (ten && ten.max_limit === undefined) {
-    const np = { ...params.PL, riders: params.PL.riders.map((r) => (r.code === 'TENANT' ? { ...r, max_limit: 20000, sanity_limit: 1000000 } : r)) };
-    const [v] = await q('SELECT COALESCE(max(version), 0) + 1 AS v FROM lb_param WHERE grp = $1', ['PL']);
-    await q(`INSERT INTO lb_param (grp, version, eff_date, status, params, note, created_by) VALUES ('PL', $1, $2, '生效', $3, $4, 'init')`,
-      [Number(v.v), taipeiToday(), np, `由 v${vers.PL} 加入承租人火災保額上限（2 億送核保）`]);
-    upgraded.push(`PL v${v.v}`);
+  for (const g of PARAM_GROUPS) {
+    const { merged, added } = fillMissing(params[g], R.DEFAULT_PARAMS[g]);
+    if (!added.length) continue;
+    const [v] = await q('SELECT COALESCE(max(version), 0) + 1 AS v FROM lb_param WHERE grp = $1', [g]);
+    await q(`INSERT INTO lb_param (grp, version, eff_date, status, params, note, created_by) VALUES ($1, $2, $3, '生效', $4, $5, 'init')`,
+      [g, Number(v.v), taipeiToday(), merged, `由 v${vers[g]} 補新欄位：${added.join('、')}`.slice(0, 100)]);
+    upgraded.push(`${g} v${v.v}`);
   }
   return { ok: true, seeded, upgraded };
 }

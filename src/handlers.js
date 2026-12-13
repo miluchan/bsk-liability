@@ -3,6 +3,7 @@
  * 每個 handler 收 { method, query, body, headers }，回傳 { status, data, headers? }
  */
 const db = require('./db');
+const T = require('./testlab');
 const A = require('./auth');
 
 class HttpError extends Error {
@@ -90,6 +91,41 @@ const handlers = {
         return ok(await db.activateParam(Number(body.id), d, user));
       }
       case 'paramdel': return ok(await db.deleteParam(Number(body.id), user));
+      default: throw new HttpError(400, '不支援的動作');
+    }
+  },
+
+  /**
+   * 測試案例 /api/test?op=…（限公司人員）
+   * GET  cases[&suite&status] / case&id / runs / run&id / export[&suite]
+   * POST { op:'import', text, suite, source }      匯入（一段文字可含多個案例，存為草稿）
+   * POST { op:'save', id?, name, suite, body, note }
+   * POST { op:'status', ids, status } / { op:'delete', ids }
+   * POST { op:'run', ids? | suite?, draft_id? }    執行（不帶 ids＝該組全部啟用案例）
+   * POST { op:'baseline', ids }                     以目前結果設為基準並啟用
+   * POST { op:'ai', product, count, focus }         AI 產生案例文字（不存檔）
+   */
+  async test({ method, query, body, headers }) {
+    need(method, ['GET', 'POST']);
+    const user = requireUser(headers);
+    if (method === 'GET') {
+      switch (query.op) {
+        case 'cases': return ok(await T.listCases({ suite: query.suite || '', status: query.status || '' }, user));
+        case 'case': return ok(await T.getCase(Number(query.id), user));
+        case 'runs': return ok(await T.listRuns(user));
+        case 'run': return ok(await T.getRun(Number(query.id), user));
+        case 'export': return ok(await T.exportCases({ suite: query.suite || '' }, user));
+        default: throw new HttpError(400, '不支援的查詢');
+      }
+    }
+    switch (body.op) {
+      case 'import': return ok(await T.importCases(body, user));
+      case 'save': return ok(await T.saveCase(body, user));
+      case 'status': return ok(await T.setStatus(body.ids, body.status, user));
+      case 'delete': return ok(await T.deleteCases(body.ids, user));
+      case 'run': return ok(await T.run(body, user));
+      case 'baseline': return ok(await T.baseline(body.ids, user));
+      case 'ai': return ok(await T.aiGenerate(body, user));
       default: throw new HttpError(400, '不支援的動作');
     }
   },

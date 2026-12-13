@@ -67,11 +67,11 @@ const DEFAULT_PARAMS = {
     deductible: [[2500, 0], [5000, 0.05], [10000, 0.1], [50000, 0.2], [100000, 0.25], [200000, 0.3]],
     min_premium: 2000,
     riders: [
-      { code: 'FOOD', name: '食品中毒責任附加條款', calc: 'pct', rate: 0.1 },
-      { code: 'PARK', name: '停車場責任附加條款', calc: 'per', field: 'parking', unit: '車位', rate: 60 },
-      { code: 'POOL', name: '游泳池責任附加條款', calc: 'per', field: 'pools', unit: '座', rate: 3000 },
-      { code: 'TENANT', name: '建築物承租人火災責任附加條款', calc: 'limit', rate: 0.0003, limit_label: '保險金額（萬元）', max_limit: 20000, sanity_limit: 1000000 },
-      { code: 'SIGN', name: '廣告看板及招牌責任附加條款', calc: 'per', field: 'signs', unit: '面', rate: 800 },
+      { code: 'FOOD', name: '食品中毒責任附加條款', calc: 'pct', rate: 0.1, eligible: { flag: 'food', text: '限餐飲業處所' } },
+      { code: 'PARK', name: '停車場責任附加條款', calc: 'per', field: 'parking', unit: '車位', rate: 60, eligible: { field: 'parking', text: '處所要有停車位', what: '停車位' } },
+      { code: 'POOL', name: '游泳池責任附加條款', calc: 'per', field: 'pools', unit: '座', rate: 3000, eligible: { field: 'pools', text: '處所要有游泳池', what: '游泳池' } },
+      { code: 'TENANT', name: '建築物承租人火災責任附加條款', calc: 'limit', rate: 0.0003, limit_label: '保險金額（萬元）', max_limit: 20000, sanity_limit: 1000000, eligible: { field: 'tenure', equals: '承租', text: '限承租的處所', what: '承租的處所' } },
+      { code: 'SIGN', name: '廣告看板及招牌責任附加條款', calc: 'per', field: 'signs', unit: '面', rate: 800, eligible: { field: 'signs', text: '處所要有廣告招牌', what: '廣告招牌' } },
       { code: 'EMPPROP', name: '受僱人財物責任附加條款', calc: 'fixed', rate: 500 },
     ],
     uw: { max_aggregate: 20000, max_premium: 300000 },
@@ -104,6 +104,8 @@ const DEFAULT_PARAMS = {
     limit_mult: [[1, 1], [1.5, 1.45], [2, 1.85], [2.5, 2.2], [3, 2.5], [4, 3.05], [5, 3.5]],
     accident_mult: [[1, 1], [1.5, 1.32], [2, 1.52], [2.5, 1.65], [3, 1.8], [3.5, 1.96]],
     no_labor_pct: 0.5, // 未投保勞保加 50%
+    min_wage: [['2026-01-01', 29500], ['2027-01-01', 30900]], // 每月最低工資（依起保日）；低於者提醒（部分工時可能合理）
+    max_salary: 500000, // 月薪超過者提醒確認單位
     deductible: [[2500, 0], [5000, 0.05], [10000, 0.1]],
     min_premium: 500,
     uw: { max_aggregate: 20000, max_premium: 300000, max_staff: 300 },
@@ -235,6 +237,22 @@ function result(base) {
   return { premium: null, lines: [], units: [], riders: [], errors: [], warnings: [], uw: [], legal: null, ...base };
 }
 
+function dupNames(staff, out) {
+  const cnt = {};
+  staff.forEach((s) => { const k = String(s.name || '').trim(); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+  const d = Object.keys(cnt).filter((k) => cnt[k] > 1);
+  if (d.length) out.warnings.push(`名冊有同名員工：${d.slice(0, 5).join('、')}，請確認是否重複`);
+}
+/** 附加條款適用條件；回傳不適用原因或 null（畫面也用同一規則） */
+function riderIneligible(def, sites, industryOf) {
+  const e = def.eligible;
+  if (!e) return null;
+  if (e.flag) return sites.some((s) => (industryOf(s.industry) || {})[e.flag]) ? null : e.text;
+  if (e.field && e.equals) return sites.some((s) => s[e.field] === e.equals) ? null : e.text;
+  if (e.field) return sites.some((s) => Number(s[e.field]) > 0) ? null : e.text;
+  return null;
+}
+
 // ═════════ 公共意外責任保險（處所型 A） ═════════
 function calcPL(input, params) {
   const p = params.PL;
@@ -248,7 +266,23 @@ function calcPL(input, params) {
     if (!industryOf(s.industry)) out.errors.push(`處所 ${n}：請選擇行業`);
     if (!(Number(s.area) > 0)) out.errors.push(`處所 ${n}：請輸入面積（㎡）`);
     if (!s.county) out.errors.push(`處所 ${n}：請選擇縣市`);
+    for (const [k, t] of [['staff', '員工數'], ['turnover', '年營業額'], ['parking', '車位數'], ['pools', '泳池數'], ['signs', '招牌數']]) {
+      const v = s[k];
+      if (v !== undefined && v !== null && v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 0)) out.errors.push(`處所 ${n}：${t}要是 0 以上的整數`);
+    }
+    if (s.tenure && !['自有', '承租'].includes(s.tenure)) out.errors.push(`處所 ${n}：使用情形為自有或承租`);
   });
+  // 附加條款：不適用、重複
+  const chosen0 = Array.isArray(input.riders) ? input.riders : [];
+  const seen = new Set();
+  for (const c of chosen0) {
+    const def = p.riders.find((x) => x.code === c.code);
+    if (!def) continue;
+    if (seen.has(c.code)) out.errors.push(`${def.name}重複`);
+    seen.add(c.code);
+    const why = riderIneligible(def, sites, industryOf);
+    if (why) out.errors.push(`${def.name}：不適用（${why}）`);
+  }
   const dd = deductibleDiscount(p, input.deductible);
   if (dd === null) out.errors.push('自負額請從清單選擇');
   if (out.errors.length) return out;
@@ -292,7 +326,7 @@ function calcPL(input, params) {
     if (def.calc === 'pct') amt = main === null ? null : r0(main * def.rate);
     else if (def.calc === 'per') {
       const qty = sites.reduce((t, s) => t + (Number(s[def.field]) || 0), 0);
-      if (!qty) out.errors.push(`${def.name}：請在處所輸入${def.unit}數`);
+      if (!qty && !def.eligible) out.errors.push(`${def.name}：請在處所輸入${def.unit}數`);
       amt = r0(qty * def.rate * sf.factor);
     } else if (def.calc === 'limit') {
       const lim = Number(c.limit);
@@ -303,6 +337,11 @@ function calcPL(input, params) {
     } else amt = r0(def.rate * sf.factor);
     out.riders.push({ code: def.code, name: def.name, premium: amt, limit: c.limit ?? null });
     if (amt !== null) riderSum += amt;
+  }
+  // 有泳池、停車位、招牌、承租卻沒加保對應附加條款 → 提醒
+  for (const def of p.riders) {
+    if (def.code === 'FOOD' || !def.eligible || chosen.some((c) => c.code === def.code)) continue;
+    if (!riderIneligible(def, sites, industryOf) && def.eligible.field) out.warnings.push(`有${def.eligible.what || def.unit}，可考慮加保${def.name}`);
   }
   if (sites.some((s) => industryOf(s.industry).food) && !chosen.some((c) => c.code === 'FOOD')) out.warnings.push('餐飲業建議加保食品中毒責任附加條款（部分縣市規定須併保）');
   finish(out, p, { main, riderSum, sf, lf, dd, limits: input.limits });
@@ -320,6 +359,8 @@ function calcEL(input, params) {
     if (!p.classes.find((c) => c.code === e.usage)) out.errors.push(`電梯 ${i + 1}：請選擇用途類別`);
     if (!(Number(e.floors) > 0)) out.errors.push(`電梯 ${i + 1}：請輸入服務樓層數`);
     if (!(Number(e.capacity) > 0)) out.errors.push(`電梯 ${i + 1}：請輸入載客人數`);
+    else if (Number(e.capacity) > 100) out.errors.push(`電梯 ${i + 1}：載客人數 ${e.capacity} 不合理`);
+    if (Number(e.floors) > 200) out.errors.push(`電梯 ${i + 1}：服務樓層數 ${e.floors} 不合理`);
   });
   const dd = deductibleDiscount(p, input.deductible);
   if (dd === null) out.errors.push('自負額請從清單選擇');
@@ -379,6 +420,14 @@ function calcEM(input, params) {
     out.units.push(u);
   }
   if (staff.some((s) => s.labor === false)) out.warnings.push(`有員工未投保勞保，保費加收 ${p.no_labor_pct * 100}%`);
+  const mw = (p.min_wage || []).filter(([d]) => d <= String(input.period_from)).pop();
+  if (mw) {
+    const low = staff.filter((s) => Number(s.salary) < mw[1]);
+    if (low.length) out.warnings.push(`${low.length} 位月薪低於最低工資 ${mw[1]} 元（${low.slice(0, 3).map((s) => s.name).join('、')}${low.length > 3 ? '…' : ''}），部分工時以外請確認`);
+  }
+  const high = staff.filter((s) => p.max_salary && Number(s.salary) > p.max_salary);
+  if (high.length) out.warnings.push(`${high.length} 位月薪超過 ${p.max_salary} 元，請確認是否為月薪、單位為元`);
+  dupNames(staff, out);
   finish(out, p, { main: priced ? sum : null, riderSum: 0, sf: { ...sf, factor: 1, note: `薪資以 ${months} 個月計` }, lf, dd, limits: input.limits });
   return out;
 }
@@ -395,8 +444,10 @@ function calcEC(input, params) {
     if (!String(s.name || '').trim()) out.errors.push(`第 ${i + 1} 位：請輸入姓名`);
     if (!p.classes.find((c) => c.code === String(s.cls))) out.errors.push(`第 ${i + 1} 位：請選擇職業類別 1～6`);
     if (!(Number(s.limit) > 0)) out.errors.push(`第 ${i + 1} 位：請輸入個人保額（萬元）`);
+    else if (Number(s.limit) > 100000) out.errors.push(`第 ${i + 1} 位：保額 ${s.limit} 萬元不合理，保額以「萬元」為單位`);
   });
   if (out.errors.length > 10) out.errors.splice(10, out.errors.length, `…共 ${out.errors.length} 項錯誤`);
+  dupNames(staff, out);
   if (out.errors.length) return out;
   if (staff.length > p.uw.max_staff) out.uw.push(`員工 ${staff.length} 人超過 ${p.uw.max_staff} 人`);
   const sf = shortFactor(params, input.period_from, input.period_to);
@@ -451,4 +502,4 @@ function calc(group, input, params = DEFAULT_PARAMS) {
   return out;
 }
 
-module.exports = { DEFAULT_PARAMS, calc, stepUp, band, shortFactor, legalMinimum, limitFactor };
+module.exports = { DEFAULT_PARAMS, riderIneligible, calc, stepUp, band, shortFactor, legalMinimum, limitFactor };

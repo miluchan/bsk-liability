@@ -107,6 +107,40 @@ CREATE TABLE IF NOT EXISTS lb_seq (
   day         CHAR(7)      PRIMARY KEY,
   last        INT          NOT NULL
 );
+
+-- 測試案例庫：案例原文（依報價畫面段落撰寫，含 [預期結果]），可由 AI 產生或匯入
+CREATE TABLE IF NOT EXISTS lb_test_case (
+  id           BIGSERIAL    PRIMARY KEY,
+  suite        VARCHAR(40)  NOT NULL DEFAULT '一般',
+  name         VARCHAR(120) NOT NULL,
+  product      VARCHAR(8),
+  body         TEXT         NOT NULL,
+  source       VARCHAR(8)   NOT NULL DEFAULT '匯入',   -- 匯入／AI／人工
+  status       VARCHAR(4)   NOT NULL DEFAULT '草稿',   -- 草稿（待人工確認）／啟用／停用
+  note         VARCHAR(200),
+  created_by   VARCHAR(20),
+  created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  updated_by   VARCHAR(20),
+  updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+  last_run_at  TIMESTAMPTZ,
+  last_pass    BOOLEAN,                               -- NULL：沒有預期結果（未設基準）
+  last_detail  JSONB
+);
+CREATE INDEX IF NOT EXISTS lb_test_case_suite ON lb_test_case (suite, status);
+
+-- 測試執行紀錄
+CREATE TABLE IF NOT EXISTS lb_test_run (
+  id          BIGSERIAL    PRIMARY KEY,
+  scope       VARCHAR(80)  NOT NULL,
+  params_note VARCHAR(100) NOT NULL DEFAULT '目前生效參數',
+  total       INT          NOT NULL,
+  passed      INT          NOT NULL,
+  failed      INT          NOT NULL,
+  nobase      INT          NOT NULL,
+  detail      JSONB        NOT NULL,
+  run_by      VARCHAR(20),
+  run_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
 `;
 
 module.exports = { SCHEMA, PRODUCTS };

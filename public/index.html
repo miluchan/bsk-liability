@@ -21,6 +21,7 @@
   <button role="tab" data-tab="new">新增報價</button>
   <button role="tab" data-tab="uw" class="staff hidden">核保</button>
   <button role="tab" data-tab="param" class="staff hidden">費率參數</button>
+  <button role="tab" data-tab="test" class="staff hidden">測試案例</button>
 </nav>
 
 <main>
@@ -42,7 +43,7 @@
       <label>商品 <select id="qProduct"></select></label>
       <span id="qNo" class="hint"></span>
       <span class="grow"></span>
-      <button type="button" id="btnCase" class="secondary">匯入測試案例</button>
+      <button type="button" id="btnCase" class="secondary">帶入測試案例</button>
       <button type="button" id="btnClear" class="secondary">清空重填</button>
     </div>
     <div id="caseBox"></div>
@@ -76,7 +77,7 @@
     <!-- A 處所型：公共意外 -->
     <fieldset class="box2 tplPL"><legend>營業處所</legend>
       <div class="wrap"><table class="t edit" id="siteTbl"><thead><tr>
-        <th>#</th><th>處所名稱</th><th>縣市</th><th>行業</th><th class="n">面積㎡</th><th class="n">員工數</th><th class="n">年營業額(萬)</th>
+        <th>#</th><th>處所名稱</th><th>縣市</th><th>行業</th><th class="n">面積㎡</th><th class="n">員工數</th><th class="n">年營業額(萬)</th><th>使用</th>
         <th>消防</th><th class="n">車位</th><th class="n">泳池</th><th class="n">招牌</th><th></th></tr></thead><tbody></tbody></table></div>
       <button type="button" id="btnAddSite" class="secondary mt">＋ 新增處所</button>
     </fieldset>
@@ -116,6 +117,32 @@
   <section class="panel hidden" id="tab-uw">
     <p class="hint">業務送核保的報價單。核保通過可調整保費；拒保要輸入原因。</p>
     <div id="uwBox"></div>
+  </section>
+
+  <!-- 測試案例庫 -->
+  <section class="panel hidden" id="tab-test">
+    <div class="bar">
+      <label>案例組 <select id="tSuite"><option value="">全部</option></select></label>
+      <label>狀態 <select id="tStatus"><option value="">全部</option><option>草稿</option><option>啟用</option><option>停用</option></select></label>
+      <span class="grow"></span>
+      <button type="button" id="tAi" class="primary">AI 產生案例</button>
+      <button type="button" id="tImport" class="secondary">匯入案例</button>
+      <button type="button" id="tNew" class="secondary">新增案例</button>
+      <button type="button" id="tExport" class="secondary">匯出</button>
+      <button type="button" id="tRuns" class="secondary">執行紀錄</button>
+    </div>
+    <div class="bar">
+      <button type="button" id="tRunAll">執行啟用案例（回歸測試）</button>
+      <span class="mini">勾選的案例：</span>
+      <button type="button" id="tRunSel" class="secondary">執行</button>
+      <button type="button" id="tBase" class="secondary">確認並設為基準</button>
+      <button type="button" id="tOn" class="secondary">啟用</button>
+      <button type="button" id="tOff" class="secondary">停用</button>
+      <button type="button" id="tDel" class="danger">刪除</button>
+    </div>
+    <p class="hint">流程：AI 產生或匯入 → 存為「草稿」→ 勾選執行 → 檢視實際結果，正確的按「確認並設為基準」（寫入預期保費並啟用）→ 之後改程式或費率時，按「執行啟用案例」做回歸測試。費率草稿可在「費率參數」頁先用草稿執行，看哪些案例會受影響。</p>
+    <div id="tRunBox"></div>
+    <div id="tList"></div>
   </section>
 
   <!-- 費率參數 -->

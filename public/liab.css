@@ -42,6 +42,8 @@ ul.msgs.warn li { color: #555; }
 .tag.需核保, .tag.送核保 { background: #fff3cd; color: #7a5b00; }
 .tag.拒保 { background: #fbe1df; color: var(--bad); }
 .tag.作廢 { background: #eee; color: #888; text-decoration: line-through; }
+.tag.啟用 { background: #dcefdc; color: var(--ok); }
+.tag.停用 { background: #eee; color: #888; }
 .tag.草稿 { background: #e3e7f7; color: #34408a; }
 .mini { font-size: 12px; color: #666; }
 textarea.json { width: 100%; min-height: 380px; font: 12.5px/1.45 Consolas, Menlo, monospace; }
@@ -67,3 +69,8 @@ textarea.json { width: 100%; min-height: 380px; font: 12.5px/1.45 Consolas, Menl
 #caseBox:empty { display: none; }
 #caseBox { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; margin-bottom: 12px; }
 .riders .conv { color: var(--money); }
+.riders label.off { color: #aaa; }
+.riders .why { color: var(--bad); }
+.okc { color: var(--ok); font-weight: 700; }
+span.bad { color: var(--bad); font-weight: 700; }
+h4 { margin: 12px 0 4px; color: var(--maroon); }
