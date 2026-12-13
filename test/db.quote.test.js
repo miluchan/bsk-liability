@@ -27,14 +27,15 @@ test('報價流程', async () => {
   await db.getPool().query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
   let r = await run('init', { method: 'GET' });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
-  assert.deepStrictEqual(r.data.seeded, ['PL', 'EL', 'EM', 'EC', 'SHORT', 'LEGAL']);
+  assert.deepStrictEqual(r.data.seeded, Object.keys(require('../src/rating').DEFAULT_PARAMS));
+  assert.strictEqual(r.data.seeded.length, 21);
   r = await run('init', { method: 'GET' });
   assert.deepStrictEqual(r.data.seeded, [], '可重複執行');
 
   assert.strictEqual((await api({ host: 'localhost' }, 'GET', { op: 'meta' })).status, 401);
   const meta = (await api(B, 'GET', { op: 'meta' })).data;
   assert.strictEqual(meta.products.length, 31);
-  assert.strictEqual(meta.products.filter((p) => p.enabled).length, 11);
+  assert.strictEqual(meta.products.filter((p) => p.enabled).length, 31);
   assert.strictEqual(meta.params.PL.classes[0].base, 9134);
   assert.strictEqual(meta.user.type, 'B');
 
@@ -44,13 +45,26 @@ test('報價流程', async () => {
   assert.deepStrictEqual(r.data.vers, { PL: 1, SHORT: 1, LEGAL: 1 });
   r = await api(B, 'POST', { op: 'calc', product: 'PL04', input: plInput() });
   assert.match(r.data.result.errors.join(), /限 P22/);
-  assert.strictEqual((await api(B, 'POST', { op: 'calc', product: 'PR01', input: {} })).status, 409, '未開放');
+  assert.strictEqual((await api(B, 'POST', { op: 'calc', product: 'ZZ01', input: {} })).status, 404, '商品不存在');
+  // 第二批：個案核保商品 → 存檔需核保，送核保後核保人員輸入保費
+  r = await api(B, 'POST', { op: 'save', product: 'DO01', insured: { name: '測試科技' }, input: { period_from: '1160101', period_to: '1170101', retro_date: '2027-01-01',
+    limits: { aggregate: 5000 }, f: { listed: 'L', capital: 100000, revenue: 50000 }, rows: [] } });
+  assert.deepStrictEqual([r.data.status, r.data.result.premium], ['需核保', null], JSON.stringify(r.data));
+  const qd = r.data.id;
+  assert.strictEqual((await api(B, 'POST', { op: 'submit', id: qd })).data.status, '送核保');
+  assert.match((await api(E, 'POST', { op: 'uw', id: qd, decision: 'approve' })).data.error, /保費/);
+  assert.strictEqual((await api(E, 'POST', { op: 'uw', id: qd, decision: 'approve', premium: 250000 })).data.final_premium, 250000);
+  // 參數驗證：第二批群組結構錯誤會擋
+  const ps0 = (await api(E, 'GET', { op: 'params' })).data;
+  const tr = (await api(E, 'GET', { op: 'param', id: ps0.find((x) => x.grp === 'TR').id })).data.params;
+  assert.strictEqual((await api(E, 'POST', { op: 'paramsave', grp: 'TR', params: { ...tr, rater: 'nope' } })).status, 400);
+  assert.strictEqual((await api(E, 'POST', { op: 'paramsave', grp: 'TR', params: tr, note: '複製' })).status, 200);
 
   // 存檔：需修正 → 草稿，不能送出
   r = await api(B, 'POST', { op: 'save', product: 'PL01', insured, input: plInput({ deductible: 3000 }) });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
   assert.strictEqual(r.data.status, '草稿');
-  assert.match(r.data.quote_no, new RegExp(`^LQ${roc(today)}001$`));
+  assert.match(r.data.quote_no, new RegExp(`^LQ${roc(today)}002$`));
   const q1 = r.data.id;
   assert.match((await api(B, 'POST', { op: 'submit', id: q1 })).data.error, /需修正/);
   r = await api(B, 'POST', { op: 'save', id: q1, product: 'PL01', insured, input: plInput() });
@@ -76,7 +90,7 @@ test('報價流程', async () => {
   assert.deepStrictEqual(d2.logs.map((l) => l.action), ['新增', '送核保', '核保通過']);
 
   // 清單：保經只看自己的；複製、作廢
-  assert.deepStrictEqual((await api(B, 'GET', { op: 'quotes' })).data.map((x) => x.id), [q1]);
+  assert.deepStrictEqual((await api(B, 'GET', { op: 'quotes' })).data.map((x) => x.id), [q1, qd]);
   assert.strictEqual((await api(E, 'GET', { op: 'quotes', kw: '樂園' })).data.length, 1);
   r = await api(E, 'POST', { op: 'copy', id: q2 });
   assert.strictEqual(r.data.status, '需核保');

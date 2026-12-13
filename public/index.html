@@ -103,6 +103,24 @@
       <div class="wrap staffwrap"><table class="t edit" id="staffTbl"><thead></thead><tbody></tbody></table></div>
     </fieldset>
 
+    <!-- 樣板 B 超額、C～G：依費率參數的欄位定義產生 -->
+    <fieldset class="box2 tplGEN"><legend id="genLegend">投保資料</legend>
+      <div id="genRetro" class="grid4 hidden">
+        <label>承保基礎<input value="索賠基礎制" disabled></label>
+        <label><span>追溯日（民國）<span class="req">*</span></span><input id="pRetro" maxlength="7" placeholder="1150101"></label>
+        <span class="hint span2">追溯日之後發生、且在保險期間內首次提出的賠償請求才理賠；續保時沿用原追溯日。</span>
+      </div>
+      <div id="genForm" class="grid4 mt"></div>
+    </fieldset>
+    <fieldset class="box2 tplGEN" id="genRowsBox"><legend id="genRowsLegend"></legend>
+      <div class="bar">
+        <button type="button" id="btnGenPaste" class="secondary">從 Excel 貼上</button>
+        <button type="button" id="btnGenAdd" class="secondary">＋ 新增一筆</button>
+        <span class="hint" id="genRowsHint"></span>
+      </div>
+      <div class="wrap staffwrap"><table class="t edit" id="genTbl"><thead></thead><tbody></tbody></table></div>
+    </fieldset>
+
     <fieldset class="box2"><legend>自負額與試算</legend>
       <div class="bar">
         <label id="dedWrap">每一事故自負額 <select id="qDed"></select></label>

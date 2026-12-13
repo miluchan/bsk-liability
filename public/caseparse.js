@@ -18,6 +18,12 @@
  *   1.姓名、職稱、職業類別、月薪（僱主補償契約為個人保額萬元）、勞保是/否
  *   附加條款: 名稱、名稱(保額:5000萬)
  *   自負額與試算: 2500
+ *   （樣板 B 超額、C～G 另用）
+ *   追溯日: 1150101                       ← 索賠基礎制商品
+ *   投保資料:                              ← 每行「欄位名稱: 值」，或一行多組用「、」分隔；勾選寫 是／否；選項寫代碼或名稱
+ *   預估國內銷售額（萬）: 3000、銷售地區: 含外銷
+ *   產品明細: / 醫師名冊: / 行程明細: / 人數明細:   ← 依畫面明細欄位順序，每筆一行
+ *   1.餅乾、2、3000、1000
  *   [預期結果]
  *   狀態: 可投保 | 需核保 | 需修正
  *   保費: 11414
@@ -60,6 +66,7 @@
   const SECTIONS = [
     ['product', /^商品/], ['insured', /^要保人/], ['period', /^保險期間/], ['sites', /^(營業)?處所/], ['elevators', /^電梯/],
     ['staff', /^(員工|人員)名冊/], ['riders', /^附加條款/], ['deductible', /^自負額/],
+    ['retro', /^追溯日/], ['form', /^(投保資料|問卷)/], ['rows', /(明細|名冊|清單)$/],
   ];
   const EXPECT_KEYS = [['status', /^狀態/], ['premium', /^(應收)?保費$/], ['main', /^主(保險)?保費/], ['riders', /^附加條款保費/],
     ['errors', /^錯誤包含/], ['uw', /^核保包含/], ['warnings', /^提醒包含/], ['legal', /^法定最低/]];
@@ -99,6 +106,43 @@
     return cases;
   }
 
+  /** 欄位值：選項可寫代碼或名稱；勾選寫 是／否 */
+  function fieldVal(d, v, W, where) {
+    const t = String(v ?? '').trim();
+    if (d.type === 'check') return /^(是|有|Y|YES|1|true|v|✓)$/i.test(t);
+    if (d.type === 'num' || d.type === 'int') { const n = /萬|億/.test(t) ? wan(t, W, d.label) : toNum(t.replace(/[元人天次層公秉㎡]/g, '')); return n === null ? t : n; }
+    if (d.type === 'date') return rocToIso(t) || t;
+    if (d.type === 'select') {
+      const o = d.options.find(([k, l]) => String(k).toUpperCase() === t.toUpperCase() || norm(l) === norm(t) || norm(l).replace(/^\w+/, '') === norm(t) || norm(l).includes(norm(t)) && norm(t).length >= 2);
+      if (!o) W.push(`${where}${d.label}「${t}」無法辨識`);
+      return o ? o[0] : t;
+    }
+    return t;
+  }
+  /** 樣板 B 超額～G：投保資料（標籤: 值）與明細（依欄位順序） */
+  function parseGeneric(c, GP, out, W, E) {
+    const f = {};
+    const lines = (c.sec.form || []).flatMap((l) => l.split(/[；;]/));
+    for (const l of lines) {
+      for (const part of (l.match(/[:：=＝]/g) || []).length > 1 ? l.split(/[、，,](?=[^、，,:：=＝]+[:：=＝])/) : [l]) {
+        const m = part.match(/^\s*(.+?)\s*[:：=＝]\s*(.*)$/);
+        if (!m) { if (part.trim()) W.push(`投保資料「${part.trim()}」沒有「欄位: 值」`); continue; }
+        const d = (GP.form || []).find((x) => norm(x.label) === norm(m[1]) || x.k === m[1].trim() || norm(x.label).startsWith(norm(m[1])));
+        if (!d) { W.push(`投保資料欄位「${m[1]}」找不到`); continue; }
+        f[d.k] = fieldVal(d, m[2], W, '');
+      }
+    }
+    out.input.f = f;
+    if (GP.rows) {
+      out.input.rows = (c.sec.rows || []).map((l) => l.replace(/^\d+\s*[.、．)]\s*/, '')).filter(Boolean).map((l, i) => {
+        const t = l.split(/[、，,\t]/).map((x) => x.trim()); // 明細依欄位位置，空欄要保留
+        const r = {};
+        GP.rows.cols.forEach((col, j) => { if (t[j] !== undefined && t[j] !== '') r[col.k] = fieldVal(col, t[j], W, `${GP.rows.label}第 ${i + 1} 筆：`); });
+        return r;
+      });
+    }
+  }
+
   /**
    * 單一案例 → { name, product, insured, input, expect, warnings, errors }
    * meta: { products:[{code,name,grp}], params }
@@ -113,6 +157,9 @@
     if (!prod) { E.push(`商品「${ptxt}」找不到`); return out; }
     out.product = prod.code;
     const g = prod.grp;
+    const GP = P[g] && P[g].products ? { ...P[g], ...P[g].products[prod.code], form: [...((P[g].products[prod.code] || {}).form || []), ...(P[g].common_form || [])] } : P[g];
+    const generic = !['PL', 'EL', 'EM', 'EC'].includes(g);
+    if (generic) out.input.product = prod.code;
     // 要保人：依內容辨識欄位
     const ins = splitItems((c.sec.insured || []).join('、'));
     if (ins.length) {
@@ -133,16 +180,20 @@
     out.input.period_to = rocToIso(dates[1]);
     if (!out.input.period_from || !out.input.period_to) E.push('保險期間要有起日、迄日（民國 7 碼）');
     const lims = per.filter((t) => !rocToIso(t));
-    const keys = g === 'EM' ? ['person', 'accident', 'aggregate'] : g === 'EC' ? [] : ['person', 'accident', 'property', 'aggregate'];
+    const keys = generic ? (GP.limit_keys || []) : g === 'EM' ? ['person', 'accident', 'aggregate'] : g === 'EC' ? [] : ['person', 'accident', 'property', 'aggregate'];
     if (keys.length) {
       out.input.limits = {};
-      keys.forEach((k, i) => { out.input.limits[k] = lims[i] !== undefined ? wan(lims[i], W, '保額') : (P[g].basic || {})[k]; });
+      keys.forEach((k, i) => { out.input.limits[k] = lims[i] !== undefined ? wan(lims[i], W, '保額') : (GP.basic || {})[k]; });
       if (lims.length && lims.length !== keys.length) W.push(`保額應有 ${keys.length} 項（${keys.join('/')}），實際 ${lims.length} 項`);
       if (!lims.length) W.push('未輸入保額，帶入基本保額');
     }
     // 自負額
     const ded = toNum(String((c.sec.deductible || []).join('')).replace(/[元]/g, ''));
-    if (g !== 'EC') out.input.deductible = ded !== null ? ded : (P[g].deductible || [[2500]])[0][0];
+    if (g !== 'EC' && GP.deductible !== null) out.input.deductible = ded !== null ? ded : (GP.deductible || [[2500]])[0][0];
+    if (generic) {
+      if (c.sec.retro) { out.input.retro_date = rocToIso(c.sec.retro.join('').trim()); if (!out.input.retro_date) E.push('追溯日格式錯誤（民國 7 碼）'); }
+      parseGeneric(c, GP, out, W, E);
+    }
     const rows = (k) => (c.sec[k] || []).map((l) => l.replace(/^\d+\s*[.、．)]\s*/, '')).filter(Boolean);
 
     if (g === 'PL') {
@@ -238,7 +289,8 @@
     for (const s of expect.uw || []) add('核保包含', s, (r.uw || []).join('；') || '（無）', has(r.uw, s));
     for (const s of expect.warnings || []) add('提醒包含', s, (r.warnings || []).join('；') || '（無）', has(r.warnings, s));
     if (expect.legal !== undefined) {
-      const l = r.legal && r.legal.basis && r.legal.basis.length ? `${r.legal.min.person}/${r.legal.min.accident}/${r.legal.min.property}/${r.legal.min.aggregate}` : '無';
+      const ks = (r.legal && r.legal.keys) || ['person', 'accident', 'property', 'aggregate'];
+      const l = r.legal && r.legal.basis && r.legal.basis.length ? ks.map((k) => r.legal.min[k] || 0).join('/') : '無';
       add('法定最低', expect.legal, l, l === expect.legal.replace(/\s|萬/g, ''));
     }
     return chk;
@@ -269,7 +321,7 @@
     if (r.main_premium !== null && r.main_premium !== undefined) L.push(`主保費: ${r.main_premium}`);
     const rs = (r.riders || []).filter((x) => x.premium !== null && x.premium !== undefined);
     if (rs.length) L.push(`附加條款保費: ${rs.map((x) => `${x.name}=${x.premium}`).join('、')}`);
-    if (r.legal && r.legal.basis) L.push(`法定最低: ${r.legal.basis.length ? `${r.legal.min.person}/${r.legal.min.accident}/${r.legal.min.property}/${r.legal.min.aggregate}` : '無'}`);
+    if (r.legal && r.legal.basis) { const ks = r.legal.keys || ['person', 'accident', 'property', 'aggregate']; L.push(`法定最低: ${r.legal.basis.length ? ks.map((k) => r.legal.min[k] || 0).join('/') : '無'}`); }
     const keep = (arr, key, actual) => (arr || []).filter((x) => (actual || []).some((m) => m.includes(x))).forEach((x) => L.push(`${key}: ${x}`));
     keep(oldExpect.errors, '錯誤包含', r.errors);
     keep(oldExpect.uw, '核保包含', r.uw);

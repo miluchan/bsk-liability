@@ -74,3 +74,6 @@ textarea.json { width: 100%; min-height: 380px; font: 12.5px/1.45 Consolas, Menl
 .okc { color: var(--ok); font-weight: 700; }
 span.bad { color: var(--bad); font-weight: 700; }
 h4 { margin: 12px 0 4px; color: var(--maroon); }
+.grid4 label.chk1 { flex-direction: row; align-items: center; padding-top: 18px; }
+.grid4 label.chk1 input { width: auto; }
+.grid4 input.num { text-align: right; }

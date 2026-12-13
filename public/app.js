@@ -10,7 +10,11 @@
   const tw = (ts) => { const t = Date.parse(ts); return Number.isFinite(t) ? new Date(t + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : ''; };
   const isoOf = (r) => (/^\d{7}$/.test(r) ? `${Number(r.slice(0, 3)) + 1911}-${r.slice(3, 5)}-${r.slice(5, 7)}` : '');
   const addYear = (iso) => `${Number(iso.slice(0, 4)) + 1}${iso.slice(4)}`;
-  const LIMITS = { person: '每一個人體傷（萬）', accident: '每一事故體傷（萬）', property: '每一事故財損（萬）', aggregate: '保險期間最高（萬）' };
+  const LIMITS = { person: '每一個人體傷（萬）', accident: '每一事故體傷（萬）', property: '每一事故財損（萬）', aggregate: '保險期間最高（萬）',
+    claim: '每一賠償請求（萬）', death: '每人意外死亡（萬）', medical: '每人醫療費用（萬）', family: '家屬善後費用（萬）', serious: '每人重傷（萬）', other: '每人其他傷害（萬）' };
+  const TPL = { A: 'A 處所型', B: 'B 人員名冊型', C: 'C 營業額型', D: 'D 工程合約型', E: 'E 專業人員型', F: 'F 行程人數型', G: 'G 個案核保型' };
+  const OLD_GRP = ['PL', 'EL', 'EM', 'EC'];
+  const isGen = (g) => Boolean(g) && !OLD_GRP.includes(g);
   const EDITABLE = ['草稿', '可投保', '需核保'];
 
   let META = null;
@@ -65,14 +69,24 @@
 
   const prod = () => META.products.find((p) => p.code === $('qProduct').value);
   const grp = () => (prod() || {}).grp;
-  const P = () => META.params[grp()];
+  /** 商品的費率參數（G 個案核保依商品合併問卷） */
+  function paramsOf(code) {
+    const pr = META.products.find((p) => p.code === code) || {};
+    const p = META.params[pr.grp];
+    if (!p || !p.products) return p;
+    const x = p.products[code] || {};
+    return { ...p, ...x, form: [...(x.form || []), ...(p.common_form || [])] };
+  }
+  const P = () => paramsOf($('qProduct').value);
+  const limLabel = (k, p = P()) => (p && p.limit_labels && p.limit_labels[k] ? `${p.limit_labels[k]}（萬）` : LIMITS[k] || k);
 
   // ═════════ 報價表單 ═════════
   function fillProducts() {
-    const enabled = META.products.filter((p) => p.enabled);
     const off = META.products.filter((p) => !p.enabled);
-    $('qProduct').innerHTML = `<optgroup label="開放報價">${enabled.map((p) => `<option value="${p.code}">${p.code} ${esc(p.name)}</option>`).join('')}</optgroup>
-      <optgroup label="尚未開放（第二批以後）">${off.map((p) => `<option value="${p.code}" disabled>${p.code} ${esc(p.name)}</option>`).join('')}</optgroup>`;
+    $('qProduct').innerHTML = Object.entries(TPL).map(([t, label]) => {
+      const list = META.products.filter((p) => p.enabled && p.template === t);
+      return list.length ? `<optgroup label="${label}">${list.map((p) => `<option value="${p.code}">${p.code} ${esc(p.name)}</option>`).join('')}</optgroup>` : '';
+    }).join('') + (off.length ? `<optgroup label="尚未開放">${off.map((p) => `<option value="${p.code}" disabled>${p.code} ${esc(p.name)}</option>`).join('')}</optgroup>` : '');
   }
   const industriesFor = () => {
     const p = prod();
@@ -89,7 +103,7 @@
     if (!keepInsured) ['iName', 'iTax', 'iContact', 'iPhone', 'iAddr', 'iEmail'].forEach((k) => { $(k).value = ''; });
     const t = taipei();
     $('pFrom').value = roc(t); $('pTo').value = roc(addYear(t));
-    S.sites = [newSite()]; S.elevators = [newEl()]; S.staff = [];
+    S.sites = [newSite()]; S.elevators = [newEl()]; S.staff = []; S.gen = { f: {}, rows: [] }; $('pRetro').value = '';
     applyProduct(true);
   }
 
@@ -97,13 +111,13 @@
   function applyProduct(fillBasic) {
     const g = grp();
     const p = prod();
-    document.querySelectorAll('.tplPL, .tplEL, .tplEM, .tplEC').forEach((el) => {
-      el.classList.toggle('hidden', !el.classList.contains(`tpl${g}`));
+    document.querySelectorAll('.tplPL, .tplEL, .tplEM, .tplEC, .tplGEN').forEach((el) => {
+      el.classList.toggle('hidden', !el.classList.contains(`tpl${isGen(g) ? 'GEN' : g}`));
     });
-    $('qProdNote').textContent = `${p.template === 'A' ? 'A 處所型' : 'B 人員名冊型'}　${P().note || ''}${p.industries ? `　（限行業：${industriesFor().map((i) => i.name).join('、')}）` : ''}`;
-    const keys = g === 'EM' ? ['person', 'accident', 'aggregate'] : g === 'EC' ? [] : ['person', 'accident', 'property', 'aggregate'];
+    $('qProdNote').textContent = `${TPL[p.template] || ''}　${P().note || ''}${p.industries ? `　（限行業：${industriesFor().map((i) => i.name).join('、')}）` : ''}`;
+    const keys = isGen(g) ? (P().limit_keys || []) : g === 'EM' ? ['person', 'accident', 'aggregate'] : g === 'EC' ? [] : ['person', 'accident', 'property', 'aggregate'];
     const prev = readLimits();
-    $('limitBox').innerHTML = keys.map((k) => `<label>${LIMITS[k]}<input class="lim" data-k="${k}" inputmode="numeric" value="${esc(fillBasic ? P().basic[k] : (prev[k] ?? P().basic[k]))}"></label>`).join('');
+    $('limitBox').innerHTML = keys.map((k) => `<label>${limLabel(k)}<input class="lim" data-k="${k}" inputmode="numeric" value="${esc(fillBasic ? P().basic[k] : (prev[k] ?? P().basic[k]))}"></label>`).join('');
     $('limitBox').classList.toggle('hidden', !keys.length);
     $('limitBar').classList.toggle('hidden', !keys.length);
     $('btnLegal').classList.toggle('hidden', g !== 'PL');
@@ -120,6 +134,7 @@
       renderSites(); renderRiders(); legalHint();
     }
     if (g === 'EL') renderEls();
+    if (isGen(g)) renderGen();
     if (g === 'EM' || g === 'EC') {
       S.staff = S.staff.filter((x) => x.name).map((x) => ({ ...newStaff(), name: x.name, job: x.job }));
       $('staffHint').textContent = g === 'EM'
@@ -141,7 +156,8 @@
       Object.assign(S, { id: null, quote_no: '', status: '' });
     }
     S.riders = {};
-    applyProduct(grp() !== lastGrp); lastGrp = grp();
+    S.gen = { f: {}, rows: [] };
+    applyProduct(grp() !== lastGrp || isGen(grp())); lastGrp = grp();
   });
   $('btnClear').onclick = () => { if (confirm('清空目前輸入的內容？')) { resetForm(false); $('caseBox').innerHTML = ''; } };
   $('btnBasic').onclick = () => { document.querySelectorAll('#limitBox .lim').forEach((i) => { i.value = P().basic[i.dataset.k]; }); };
@@ -378,11 +394,97 @@
     download(`員工名冊範本_${grp()}.csv`, `﻿${head}\r\n${ex}\r\n`);
   };
 
+  // ── 樣板 B 超額、C～G：依參數 form／rows 產生欄位 ──
+  S.gen = { f: {}, rows: [] };
+  function fieldHtml(d, v, attr) {
+    const req = d.req ? '<span class="req">*</span>' : '';
+    const cond = d.req_if ? '<span class="mini">（依投保方式）</span>' : '';
+    if (d.type === 'check') return `<label class="chk1"><span><input type="checkbox" ${attr} ${v === true ? 'checked' : ''}> ${esc(d.label)}${req}</span></label>`;
+    let ctl;
+    if (d.type === 'select') ctl = `<select ${attr}><option value="">請選擇</option>${d.options.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+    else ctl = `<input ${attr} ${d.type === 'num' || d.type === 'int' ? 'inputmode="decimal" class="num"' : ''} ${d.type === 'date' ? 'maxlength="7" placeholder="1160101"' : ''} value="${esc(v ?? '')}">`;
+    return `<label${d.type === 'text' ? ' class="span2"' : ''}><span>${esc(d.label)}${req}${cond}</span>${ctl}</label>`;
+  }
+  function renderGen() {
+    const p = P();
+    $('genRetro').classList.toggle('hidden', !p.claims_made);
+    $('genLegend').textContent = prod().template === 'G' ? '核保問卷' : '投保資料';
+    $('genForm').innerHTML = (p.form || []).map((d) => fieldHtml(d, S.gen.f[d.k], `data-gk="${d.k}"`)).join('');
+    $('genRowsBox').classList.toggle('hidden', !p.rows);
+    if (p.rows) {
+      if (!S.gen.rows.length) S.gen.rows.push({});
+      $('genRowsLegend').textContent = p.rows.label;
+      $('genRowsHint').textContent = p.rows.req_if ? '（依投保方式填寫）' : '';
+      renderGenRows();
+    }
+  }
+  function renderGenRows() {
+    const cols = P().rows.cols;
+    $('genTbl').querySelector('thead').innerHTML = `<tr><th>#</th>${cols.map((c) => `<th>${esc(c.label)}${c.req ? '<span class="req">*</span>' : ''}</th>`).join('')}<th></th></tr>`;
+    $('genTbl').querySelector('tbody').innerHTML = S.gen.rows.map((r, i) => `<tr data-i="${i}"><td class="c">${i + 1}</td>${cols.map((c) => {
+      const v = r[c.k];
+      if (c.type === 'select') return `<td><select data-f="${c.k}"><option value=""></option>${c.options.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v ?? '') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>`;
+      if (c.type === 'check') return `<td class="c"><input type="checkbox" data-f="${c.k}" ${v === true ? 'checked' : ''}></td>`;
+      return `<td><input data-f="${c.k}" ${c.type === 'num' || c.type === 'int' ? 'class="num" inputmode="decimal"' : ''} ${c.type === 'date' ? 'maxlength="7" placeholder="1160101" style="width:90px"' : ''} value="${esc(v ?? '')}"></td>`;
+    }).join('')}<td><button type="button" class="small danger" data-del="${i}">刪除</button></td></tr>`).join('');
+  }
+  $('genForm').addEventListener('input', (e) => { const k = e.target.dataset.gk; if (k) S.gen.f[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; });
+  $('genForm').addEventListener('change', (e) => { if (e.target.dataset.gk) e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+  bindRows($('genTbl'), () => S.gen.rows, renderGenRows);
+  $('btnGenAdd').onclick = () => { S.gen.rows.push({}); renderGenRows(); };
+  $('btnGenPaste').onclick = () => {
+    const cols = P().rows.cols;
+    modal(`從 Excel 貼上${P().rows.label}`, `<p class="hint">欄位順序：${cols.map((c) => c.label).join('、')}。選項可寫代碼或名稱；日期用民國 7 碼。</p>
+      <textarea id="gPaste" class="json" style="min-height:240px"></textarea><div class="acts"><button type="button" class="primary" id="gPasteOk">匯入</button></div>`);
+    $('gPasteOk').onclick = () => {
+      const lines = $('gPaste').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const rows = lines.map((l) => (l.includes('\t') ? l.split('\t') : l.split(','))).filter((t) => !cols.some((c, j) => t[j] === c.label)).map((t) => {
+        const r = {};
+        cols.forEach((c, j) => {
+          const v = String(t[j] ?? '').trim();
+          if (c.type === 'select') { const o = c.options.find(([k, l]) => String(k) === v || l === v || l.includes(v) && v.length >= 2); r[c.k] = o ? o[0] : v; }
+          else if (c.type === 'check') r[c.k] = /^(是|有|Y|1)$/i.test(v);
+          else r[c.k] = v.replace(/,/g, '');
+        });
+        return r;
+      });
+      if (!rows.length) { toast('沒有讀到資料', true); return; }
+      S.gen.rows = S.gen.rows.filter((r) => Object.values(r).some((v) => v !== '' && v !== undefined)).concat(rows);
+      renderGenRows(); closeModal(); toast(`已匯入 ${rows.length} 筆`);
+    };
+  };
+  /** 畫面值 → 計價輸入（數字轉數字、日期轉西元） */
+  function convVal(d, v) {
+    if (d.type === 'check') return v === true;
+    if (v === undefined || v === null || v === '') return '';
+    if (d.type === 'num' || d.type === 'int') { const n = Number(String(v).replace(/,/g, '')); return Number.isFinite(n) ? n : v; }
+    if (d.type === 'date') return isoOf(String(v)) || v;
+    return v;
+  }
+  function genInput() {
+    const p = P();
+    const f = {};
+    for (const d of p.form || []) f[d.k] = convVal(d, S.gen.f[d.k]);
+    const rows = p.rows ? S.gen.rows.filter((r) => Object.values(r).some((v) => v !== '' && v !== undefined && v !== false))
+      .map((r) => Object.fromEntries(p.rows.cols.map((c) => [c.k, convVal(c, r[c.k])]))) : [];
+    return { product: $('qProduct').value, f, rows, retro_date: p.claims_made ? isoOf($('pRetro').value.trim()) || $('pRetro').value.trim() : undefined };
+  }
+  /** 存檔的輸入 → 畫面值（日期轉民國） */
+  function genFromInput(code, inp) {
+    const p = paramsOf(code) || {};
+    const back = (d, v) => (d.type === 'date' && v ? roc(v) : v);
+    const f = {};
+    for (const d of p.form || []) if (inp.f && inp.f[d.k] !== undefined) f[d.k] = back(d, inp.f[d.k]);
+    const rows = (inp.rows || []).map((r) => Object.fromEntries((p.rows ? p.rows.cols : []).map((c) => [c.k, back(c, r[c.k])])));
+    return { f, rows };
+  }
+
   // ── 組合輸入、試算 ──
   function collect() {
     const g = grp();
     const input = { period_from: $('pFrom').value.trim(), period_to: $('pTo').value.trim() };
-    if (g !== 'EC') { input.limits = readLimits(); input.deductible = Number($('qDed').value); }
+    if (g !== 'EC') { input.limits = readLimits(); if (P().deductible !== null) input.deductible = Number($('qDed').value); }
+    if (isGen(g)) Object.assign(input, genInput());
     if (g === 'PL') {
       input.sites = S.sites.map((s) => ({ ...s, area: Number(s.area) || 0, staff: Number(s.staff) || 0, turnover: Number(s.turnover) || 0,
         parking: Number(s.parking) || 0, pools: Number(s.pools) || 0, signs: Number(s.signs) || 0 }));
@@ -405,6 +507,9 @@
           ${r.units.map((u) => `<tr><td>${u.no}</td><td>${esc(u.name)}</td><td>${esc(u.industry)}<br><span class="mini">${esc(u.cls)}</span></td><td class="n">${num(u.base)}</td>
             <td class="n">${u.f_industry ?? ''}</td><td class="n">${u.f_area ?? ''}</td><td class="n">${u.f_staff ?? ''}</td><td class="n">${u.f_turnover ?? ''}</td><td class="n">${u.f_fire ?? ''}</td>
             <td class="n">${u.adj ?? ''}${u.adj_capped ? '<br><span class="mini">已達上下限</span>' : ''}</td><td class="n money">${num(u.premium)}</td></tr>`).join('')}</tbody></table>`;
+      } else if (isGen(g)) {
+        units = `<table class="t"><thead><tr><th>#</th><th>項目</th><th>計算</th><th class="n">保費</th></tr></thead><tbody>
+          ${r.units.slice(0, 100).map((u) => `<tr><td>${u.no}</td><td>${esc(u.name)}</td><td>${esc(u.desc)}</td><td class="n money">${u.premium === null ? '核保' : num(u.premium)}</td></tr>`).join('')}</tbody></table>`;
       } else if (g === 'EL') {
         units = `<table class="t"><thead><tr><th>#</th><th>電梯</th><th>類別</th><th class="n">基本保費</th><th class="n">樓層加費</th><th class="n">載客加費</th><th class="n">保費</th></tr></thead><tbody>
           ${r.units.map((u) => `<tr><td>${u.no}</td><td>${esc(u.name)}</td><td>${esc(u.cls)}</td><td class="n">${num(u.base)}</td><td class="n">${u.f_floor}</td><td class="n">${u.f_cap}</td><td class="n money">${num(u.premium)}</td></tr>`).join('')}</tbody></table>`;
@@ -418,9 +523,9 @@
     const riders = r.riders && r.riders.length ? `<table class="t mt"><thead><tr><th>附加條款</th><th class="n">保額(萬)</th><th class="n">保費</th></tr></thead><tbody>${r.riders.map((x) => `<tr><td>${esc(x.name)}</td><td class="n">${num(x.limit)}</td><td class="n money">${num(x.premium)}</td></tr>`).join('')}</tbody></table>` : '';
     const f = r.factors || {};
     const fac = r.factors ? `<table><tr><td>期間</td><td class="n">${esc(f.short_note)}${f.short !== 1 ? `（× ${f.short}）` : ''}</td></tr>
-      ${f.limit !== null && f.limit !== undefined ? `<tr><td>保額係數</td><td class="n">× ${f.limit}<span class="mini">（每人 ${f.limit_mp} 倍、每事故 ${f.limit_ma} 倍）</span></td></tr>` : ''}
+      ${f.limit !== null && f.limit !== undefined ? `<tr><td>保額係數</td><td class="n">× ${f.limit}<span class="mini">${f.limit_key ? `（${esc(limLabel(f.limit_key).replace('（萬）', ''))} ${f.limit_mp} 倍）` : `（每人 ${f.limit_mp} 倍、每事故 ${f.limit_ma} 倍）`}</span></td></tr>` : ''}
       ${f.deductible_discount ? `<tr><td>自負額減費</td><td class="n">${Math.round(f.deductible_discount * 100)}%</td></tr>` : ''}
-      ${r.legal && r.legal.basis && r.legal.basis.length ? `<tr><td>法定最低</td><td class="n">${r.legal.min.person}/${r.legal.min.accident}/${r.legal.min.property}/${r.legal.min.aggregate} 萬</td></tr>` : ''}</table>` : '';
+      ${r.legal && r.legal.basis && r.legal.basis.length ? `<tr><td>法定最低</td><td class="n">${(r.legal.keys || ['person', 'accident', 'property', 'aggregate']).map((k) => r.legal.min[k] || 0).join('/')} 萬</td></tr>` : ''}</table>` : '';
     const prem = `<div class="prem"><div>試算結果 <span class="st ${st}">${esc(r.status)}</span></div>
       <div class="big">${r.premium === null || r.premium === undefined ? '—' : `NT$ ${num(r.premium)}`}</div>
       ${r.lines && r.lines.length ? `<table>${r.lines.map((l) => `<tr class="${l.total ? 'total' : ''}"><td>${esc(l.label)}</td><td class="n">${num(l.value)}</td></tr>`).join('')}</table>` : ''}
@@ -457,6 +562,8 @@
     S.elevators = inp.elevators && inp.elevators.length ? inp.elevators.map((e) => ({ ...e })) : [newEl()];
     S.staff = (inp.staff || []).map((s) => ({ ...s }));
     S.riders = Object.fromEntries((inp.riders || []).map((r) => [r.code, r]));
+    S.gen = genFromInput(q.product, inp);
+    $('pRetro').value = inp.retro_date ? roc(inp.retro_date) : '';
     Object.assign(S, { id: q.id, quote_no: q.quote_no, status: q.status });
     const g = META.products.find((p) => p.code === q.product).grp;
     applyProduct(false);
@@ -596,7 +703,8 @@
   function viewQuote(q, uwMode) {
     const g = META.products.find((p) => p.code === q.product).grp;
     const inp = q.input || {};
-    const lim = inp.limits ? Object.entries(inp.limits).map(([k, v]) => `${LIMITS[k] ? LIMITS[k].replace('（萬）', '') : k} ${num(v)} 萬`).join('、') : '';
+    const qp = paramsOf(q.product);
+    const lim = inp.limits ? Object.entries(inp.limits).map(([k, v]) => `${limLabel(k, qp).replace('（萬）', '')} ${num(v)} 萬`).join('、') : '';
     const actions = [];
     if (!uwMode) {
       if (q.status === '可投保') actions.push('<button type="button" class="primary" data-a="submit">確認報價</button>');
@@ -654,7 +762,8 @@
   });
 
   // ═════════ 費率參數 ═════════
-  const GRP_NAME = { PL: '公共意外', EL: '電梯', EM: '僱主意外', EC: '僱主補償', SHORT: '短期費率', LEGAL: '法定最低保額' };
+  const GRP_NAME = { PL: '公共意外', EL: '電梯', EM: '僱主意外', EC: '僱主補償', SHORT: '短期費率', LEGAL: '法定最低保額', XE: '超額僱主', PR: '產品責任', PO: '意外污染',
+    CA: '營繕承包人', AE: '建築師技師', MD: '醫師業務', CP: '會計師', LW: '律師', AG: '代理人經紀人', AD: '公證人', TR: '旅行業', EV: '活動事件', MR: '大眾捷運', RW: '鐵路', G: '個案核保問卷' };
   async function loadParams() {
     const rows = await get('params');
     $('paramBox').innerHTML = `<table class="t"><thead><tr><th>群組</th><th class="n">版本</th><th>生效日</th><th>狀態</th><th>說明</th><th>建立</th><th></th></tr></thead><tbody>
@@ -882,11 +991,18 @@
     const r = q.result || {};
     const inp = q.input || {};
     const final = q.final_premium ?? r.premium;
-    const lim = inp.limits ? `<table><tr>${Object.keys(inp.limits).map((k) => `<th>${LIMITS[k].replace('（萬）', '')}</th>`).join('')}</tr><tr>${Object.values(inp.limits).map((v) => `<td class="n">NT$ ${num(v * 10000)}</td>`).join('')}</tr></table>` : '';
+    const qp = paramsOf(q.product) || {};
+    const lim = inp.limits ? `<table><tr>${Object.keys(inp.limits).map((k) => `<th>${limLabel(k, qp).replace('（萬）', '')}</th>`).join('')}</tr><tr>${Object.values(inp.limits).map((v) => `<td class="n">NT$ ${num(v * 10000)}</td>`).join('')}</tr></table>` : '';
     let detail = '';
     if (g === 'PL') detail = `<table><tr><th>#</th><th>處所</th><th>縣市</th><th>行業</th><th>面積㎡</th></tr>${(inp.sites || []).map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.name || '')}</td><td>${esc(s.county)}</td><td>${esc((META.params.PL.industries.find((x) => x.code === s.industry) || {}).name || s.industry)}</td><td class="n">${num(s.area)}</td></tr>`).join('')}</table>`;
     if (g === 'EL') detail = `<table><tr><th>#</th><th>電梯</th><th>用途</th><th>樓層</th><th>載客</th></tr>${(inp.elevators || []).map((e, i) => `<tr><td>${i + 1}</td><td>${esc(e.name || '')}</td><td>${esc(e.usage)}</td><td class="n">${e.floors}</td><td class="n">${e.capacity}</td></tr>`).join('')}</table>`;
     if (g === 'EM' || g === 'EC') detail = `<p>被保險員工 ${(inp.staff || []).length} 人（名冊詳附件）</p>`;
+    if (isGen(g)) {
+      const show = (d, v) => (d.type === 'check' ? (v ? '是' : '否') : d.type === 'select' ? ((d.options.find(([k]) => String(k) === String(v)) || [])[1] || v) : d.type === 'date' ? rocShow(v) : (d.type === 'num' || d.type === 'int') ? num(v) : v);
+      detail = `<table>${(qp.form || []).filter((d) => inp.f && inp.f[d.k] !== '' && inp.f[d.k] !== undefined).map((d) => `<tr><th style="width:35%">${esc(d.label)}</th><td>${esc(show(d, inp.f[d.k]))}</td></tr>`).join('')}
+        ${qp.claims_made ? `<tr><th>承保基礎</th><td>索賠基礎制，追溯日 ${rocShow(inp.retro_date)}</td></tr>` : ''}</table>`;
+      if (qp.rows && (inp.rows || []).length) detail += `<h2>${esc(qp.rows.label)}</h2><table><tr>${qp.rows.cols.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr>${inp.rows.map((r) => `<tr>${qp.rows.cols.map((c) => `<td>${esc(show(c, r[c.k]))}</td>`).join('')}</tr>`).join('')}</table>`;
+    }
     let area = $('printArea');
     if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
     area.innerHTML = `<h1>藍天產物保險股份有限公司　報價單</h1>

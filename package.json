@@ -1,7 +1,7 @@
 {
   "name": "bsk-liability",
-  "version": "0.3.0",
-  "description": "藍天產險 商業責任保險 B2B 報價（公共意外、電梯、僱主）— Vercel + Neon PostgreSQL",
+  "version": "0.4.0",
+  "description": "藍天產險 商業責任保險 B2B 報價（全系列 31 項商品）— Vercel + Neon PostgreSQL",
   "private": true,
   "scripts": {
     "dev": "node server.js",

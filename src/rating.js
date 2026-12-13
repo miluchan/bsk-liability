@@ -492,6 +492,10 @@ function finish(out, p, { main, riderSum, sf, lf, dd, limits }) {
 }
 
 const ENGINES = { PL: calcPL, EL: calcEL, EM: calcEM, EC: calcEC };
+// 第二批（樣板 B 超額、C～G）：參數驅動的通用引擎
+const G2 = require('./rating2');
+Object.assign(DEFAULT_PARAMS, G2.GEN_PARAMS);
+for (const g of Object.keys(G2.GEN_PARAMS)) ENGINES[g] = (input, params) => G2.calcGeneric(g, input, params, result);
 
 /** 計價入口：group＝商品的費率群組；params＝{ PL, EL, EM, EC, SHORT, LEGAL } */
 function calc(group, input, params = DEFAULT_PARAMS) {
@@ -502,4 +506,4 @@ function calc(group, input, params = DEFAULT_PARAMS) {
   return out;
 }
 
-module.exports = { DEFAULT_PARAMS, riderIneligible, calc, stepUp, band, shortFactor, legalMinimum, limitFactor };
+module.exports = { DEFAULT_PARAMS, GENERIC: Object.keys(G2.GEN_PARAMS), paramsFor: G2.paramsFor, validateGeneric: G2.validateParams, LIMIT_LABEL: G2.LIMIT_LABEL, riderIneligible, calc, stepUp, band, shortFactor, legalMinimum, limitFactor };

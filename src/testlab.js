@@ -213,6 +213,12 @@ const FORMAT_SPEC = `案例格式（純文字，每個案例以 [案例 名稱] 
 員工名冊:（僱主意外：姓名、職稱、職業類別代碼、月薪元、勞保是/否；僱主補償契約：姓名、職稱、類別1~6、個人保額如100萬）
 附加條款: 條款名稱、條款名稱(保額:5000萬)
 自負額與試算: 2500
+（以下用於「投保資料／明細」型商品：超額僱主、產品、污染、營繕、專業責任、醫師、會計師、律師、代理經紀公證、旅行業、活動、捷運、鐵路、個案核保）
+追溯日: 1150101（索賠基礎制商品必填）
+投保資料:
+欄位名稱: 值（每行一個；選項寫代碼或名稱；勾選寫 是／否）
+產品明細:（或 醫師名冊、行程明細、人數明細，依該商品的明細名稱）
+1.欄位1、欄位2、欄位3
 [預期結果]
 # 說明此案例要測什麼
 狀態: 可投保｜需核保｜需修正
@@ -222,7 +228,8 @@ const FORMAT_SPEC = `案例格式（純文字，每個案例以 [案例 名稱] 
 
 const MESSAGES = `系統訊息關鍵字（「錯誤包含／核保包含／提醒包含」請從這裡挑，要逐字一致）：
 錯誤：請輸入保險期間、保險期間迄日要晚於起日、保險期間最長一年、請輸入各項保險金額、每一個人體傷保額不可大於每一事故體傷保額、每一事故體傷保額不可大於保險期間最高賠償金額、財損保額不可大於保險期間最高賠償金額、請至少輸入一個營業處所、請選擇行業、請輸入面積、請選擇縣市、要是 0 以上的整數、自負額請從清單選擇、低於法定最低、不適用、重複、不合理、請輸入員工名冊、請選擇職業類別、請輸入月薪、請輸入個人保額、請至少輸入一部電梯、請輸入服務樓層數、請輸入載客人數
-核保：屬個案核保行業、無基本保費，個案核保、超過費率級距、保額倍數超過費率表範圍、超過自動報價上限、個案核保、超過
+錯誤（第二批）：必填、要勾選、要是整數、不可小於、選項錯誤、日期錯誤、索賠基礎制要輸入追溯日、追溯日不可晚於保險期間起日、請輸入產品明細、請輸入醫師名冊、請輸入行程明細、請輸入人數明細、銷售地區不可選「僅國內」、出發日不在保險期間內、不可超過法定上限、活動天數超過保險期間、基礎層每一事故保額不得低於、保險期間最長
+核保：屬個案核保行業、無基本保費，個案核保、超過費率級距、保額倍數超過費率表範圍、超過費率表範圍、超過自動報價上限、個案核保、超過、一律個案核保、個案核保商品，送核保人員報價、高風險產品、含美國、加拿大、產品召回、污染事故、施放煙火、工期
 提醒：可考慮加保、建議加保食品中毒、未投保勞保、低於最低工資、同名員工、請確認是否為月薪`;
 
 function aiContext(m, product) {
@@ -243,6 +250,24 @@ function aiContext(m, product) {
   if (!product || g === 'EL') lines.push(`電梯 用途類別：${P.EL.classes.map((c) => `${c.code} ${c.name} ${c.desc}`).join('；')}`);
   if (!product || g === 'EM') lines.push(`僱主意外 職業類別：${P.EM.classes.map((c) => `${c.code} ${c.name} ${c.desc}${c.rate === null ? '（個案核保）' : ''}`).join('；')}；基本保額 ${JSON.stringify(P.EM.basic)}；最低工資 ${JSON.stringify(P.EM.min_wage || [])}`);
   if (!product || g === 'EC') lines.push(`僱主補償契約 類別：${P.EC.classes.map((c) => `${c.code} ${c.name}${c.per10k === null ? '（個案核保）' : ''}`).join('；')}`);
+  // 第二批（參數驅動）：列出欄位、明細、保額項目、法定最低與規則
+  const fdesc = (d) => `${d.label}${d.req ? '（必填）' : ''}${d.req_if ? '（依投保方式必填）' : ''}：${d.type === 'select' ? `選項 ${d.options.map(([k, l]) => `${k}=${l}`).join('／')}` : d.type === 'check' ? '是／否' : d.type === 'date' ? '民國7碼' : d.type === 'text' ? '文字' : '數字'}`;
+  const gens = m.products.filter((p) => p.enabled && R.GENERIC.includes(p.grp) && (!product || p.code === product));
+  for (const pr of gens) {
+    const gp = R.paramsFor(P, pr.grp, pr.code);
+    if (!gp) continue;
+    const lab = (k) => (gp.limit_labels && gp.limit_labels[k]) || R.LIMIT_LABEL[k];
+    lines.push([`【${pr.code} ${pr.name}】${gp.note}`,
+      `保額項目（依序，萬元）：${(gp.limit_keys || []).map((k) => `${lab(k)}（基本 ${gp.basic[k]}）`).join('、') || '無'}`,
+      gp.deductible ? `自負額選項：${gp.deductible.map((d) => d[0]).join('、')}` : '無自負額',
+      gp.claims_made ? '索賠基礎制：要寫「追溯日: 民國7碼」，不可晚於起日' : '',
+      `投保資料欄位：\n${(gp.form || []).map(fdesc).join('\n')}`,
+      gp.rows ? `${gp.rows.label}（每筆一行，欄位依序）：${gp.rows.cols.map(fdesc).join('、')}` : '',
+      gp.legal ? `法定最低保額：${gp.legal.map((l) => `${l.when ? `${JSON.stringify(l.when)} 時 ` : ''}${Object.entries(l.min).map(([k, v]) => `${lab(k)} ${v}`).join('、')}${l.double ? `（${l.double.join('、')} 勾選時加倍）` : ''}`).join('；')}` : '',
+      gp.always_uw ? `一律送核保：${gp.always_uw}` : '',
+      gp.uw ? `送核保門檻：${JSON.stringify(gp.uw)}` : '',
+    ].filter(Boolean).join('\n'));
+  }
   return lines.join('\n\n');
 }
 

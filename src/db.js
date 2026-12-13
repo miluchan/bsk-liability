@@ -114,6 +114,7 @@ async function calc(code, input) {
   const p = await product(code);
   if (!p.enabled) throw new DbError(409, `${p.name}尚未開放報價`);
   const { params, vers } = await activeParams();
+  if (R.GENERIC.includes(p.grp)) input.product = p.code;
   const r = R.calc(p.grp, input, params);
   if (p.industries && Array.isArray(input.sites)) {
     input.sites.forEach((s, i) => { if (s.industry && !p.industries.includes(s.industry)) r.errors.push(`處所 ${i + 1}：${p.name}限 ${p.industries.join('、')} 行業`); });
@@ -281,6 +282,16 @@ async function saveParam(body, user) {
   // 用預設樣本試算一次，確認參數結構可用
   const probe = { PL: { sites: [{ industry: (params.industries || [{}])[0].code, county: '新北市', area: 50 }] }, EL: { elevators: [{ usage: (params.classes || [{}])[0].code, floors: 5, capacity: 6 }] },
     EM: { staff: [{ name: 't', cls: (params.classes || [{}])[0].code, salary: 30000 }] }, EC: { staff: [{ name: 't', cls: (params.classes || [{}])[0].code, limit: 100 }] } }[grp];
+  if (R.GENERIC.includes(grp)) {
+    const bad = R.validateGeneric(params);
+    if (bad.length) throw new DbError(400, `參數結構錯誤：${bad.slice(0, 5).join('；')}`);
+    const all = { ...(await activeParams()).params, [grp]: params };
+    const code = params.products ? Object.keys(params.products)[0] : null;
+    try {
+      const gp = R.paramsFor(all, grp, code) || {};
+      R.calc(grp, { product: code, period_from: '2027-01-01', period_to: '2028-01-01', limits: { ...(gp.basic || {}) }, f: {}, rows: [] }, all);
+    } catch (e) { throw new DbError(400, `參數結構無法計價：${e.message}`); }
+  }
   if (probe) {
     const all = { ...(await activeParams()).params, [grp]: params };
     try {
