@@ -1,0 +1,13 @@
+{
+  "name": "bsk-liability",
+  "version": "0.1.0",
+  "description": "藍天產險 商業責任保險 B2B 報價（公共意外、電梯、僱主）— Vercel + Neon PostgreSQL",
+  "private": true,
+  "scripts": {
+    "dev": "node server.js",
+    "test": "node --test test/rating.test.js",
+    "test:db": "NODE_PATH=test/support/node_modules node --test --test-concurrency=1 test/db.quote.test.js"
+  },
+  "engines": { "node": "22.x" },
+  "dependencies": { "pg": "^8.13.0" }
+}

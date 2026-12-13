@@ -1,0 +1,62 @@
+/* 商業責任保險報價（補充樣式，基底沿用財會系統 style.css） */
+.grow { flex: 1; }
+.mt { margin-top: 8px; }
+.req { color: var(--bad); margin-left: 2px; }
+fieldset.box2 { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px 12px; margin: 0 0 12px; }
+fieldset.box2 legend { font-weight: 700; color: var(--maroon); padding: 0 6px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 8px 14px; align-items: end; }
+.grid4 label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #555; }
+.grid4 input, .grid4 select { width: 100%; }
+.grid4 .span2 { grid-column: span 2; }
+@media (max-width: 760px) { .grid4 { grid-template-columns: repeat(2, 1fr); } }
+.t.edit td { padding: 3px 4px; vertical-align: middle; }
+.t.edit input, .t.edit select { padding: 3px 5px; width: 100%; min-width: 60px; }
+.t.edit input[type=checkbox] { width: auto; min-width: 0; margin: 0 4px 0 0; vertical-align: middle; }
+.t.edit select[data-f=county] { min-width: 96px; }
+.t.edit input.num { text-align: right; width: 84px; }
+.t.edit .fire label { display: block; font-size: 12px; white-space: nowrap; }
+.t.edit select.ind { min-width: 200px; }
+.staffwrap { max-height: 420px; overflow-y: auto; }
+.riders { display: grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap: 6px 18px; }
+.riders label { display: flex; align-items: center; gap: 6px; }
+.riders input.num { width: 90px; text-align: right; }
+.riders small { color: #777; }
+button.secondary, label.secondary { background: #fff; color: var(--maroon); border: 1px solid var(--maroon); padding: 5px 12px; border-radius: 4px; cursor: pointer; }
+#btnCalc { background: var(--maroon); color: #fff; border-color: var(--maroon); }
+.res { display: grid; grid-template-columns: 1fr 320px; gap: 14px; margin-top: 10px; }
+@media (max-width: 900px) { .res { grid-template-columns: 1fr; } }
+.prem { background: #fbf7f6; border: 2px solid var(--maroon); border-radius: 8px; padding: 12px 16px; }
+.prem .big { font-size: 26px; font-weight: 700; color: var(--maroon); font-variant-numeric: tabular-nums; }
+.prem table { width: 100%; font-size: 13px; }
+.prem td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.prem tr.total td { border-top: 1px solid #b9a9a4; font-weight: 700; }
+.st { display: inline-block; padding: 2px 10px; border-radius: 12px; font-weight: 700; font-size: 13px; }
+.st.ok { background: #dcefdc; color: var(--ok); }
+.st.uw { background: #fff3cd; color: #7a5b00; }
+.st.bad { background: #fbe1df; color: var(--bad); }
+ul.msgs { margin: 6px 0; padding-left: 20px; }
+ul.msgs.err li { color: var(--bad); }
+ul.msgs.uw li { color: #7a5b00; }
+ul.msgs.warn li { color: #555; }
+.tag.可投保, .tag.已確認, .tag.核保通過 { background: #dcefdc; color: var(--ok); }
+.tag.需核保, .tag.送核保 { background: #fff3cd; color: #7a5b00; }
+.tag.拒保 { background: #fbe1df; color: var(--bad); }
+.tag.作廢 { background: #eee; color: #888; text-decoration: line-through; }
+.tag.草稿 { background: #e3e7f7; color: #34408a; }
+.mini { font-size: 12px; color: #666; }
+textarea.json { width: 100%; min-height: 380px; font: 12.5px/1.45 Consolas, Menlo, monospace; }
+.pgrid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-top: 12px; }
+
+/* 報價單列印 */
+#printArea { display: none; }
+@media print {
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block; padding: 0 6mm; font-size: 12.5px; }
+  #printArea h1 { font-size: 20px; text-align: center; margin: 0 0 4px; }
+  #printArea h2 { font-size: 14px; margin: 12px 0 4px; border-bottom: 1px solid #999; }
+  #printArea table { width: 100%; border-collapse: collapse; }
+  #printArea th, #printArea td { border: 1px solid #999; padding: 3px 6px; text-align: left; }
+  #printArea td.n { text-align: right; }
+  #printArea .foot { margin-top: 14px; font-size: 11.5px; color: #444; }
+}

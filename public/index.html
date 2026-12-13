@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>藍天產險 商業責任保險報價</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/liab.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">藍天產險　商業責任保險報價（B2B）</div>
+  <div class="who"><span id="who">登入中…</span>
+    <button type="button" id="btnMenu" class="ghost">返回選單</button>
+    <button type="button" id="btnLogout" class="ghost">登出</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="list" class="on">報價單</button>
+  <button role="tab" data-tab="new">新增報價</button>
+  <button role="tab" data-tab="uw" class="staff hidden">核保</button>
+  <button role="tab" data-tab="param" class="staff hidden">費率參數</button>
+</nav>
+
+<main>
+  <!-- 報價單清單 -->
+  <section class="panel" id="tab-list">
+    <div class="bar">
+      <label>狀態 <select id="fStatus"><option value="">全部</option>
+        <option>草稿</option><option>可投保</option><option>需核保</option><option>已確認</option><option>送核保</option><option>核保通過</option><option>拒保</option><option>作廢</option></select></label>
+      <label>關鍵字 <input id="fKw" placeholder="報價單號、名稱、統編" size="18"></label>
+      <label class="staff hidden"><input type="checkbox" id="fMine"> 只看我的</label>
+      <button type="button" id="btnFind">查詢</button>
+    </div>
+    <div id="listBox"></div>
+  </section>
+
+  <!-- 新增／修改報價 -->
+  <section class="panel hidden" id="tab-new">
+    <div class="bar">
+      <label>商品 <select id="qProduct"></select></label>
+      <span id="qNo" class="hint"></span>
+      <span class="grow"></span>
+      <button type="button" id="btnClear" class="secondary">清空重填</button>
+    </div>
+    <p class="hint" id="qProdNote"></p>
+
+    <fieldset class="box2"><legend>要保人（被保險人）</legend>
+      <div class="grid4">
+        <label><span>名稱<span class="req">*</span></span><input id="iName" maxlength="60"></label>
+        <label>統一編號<input id="iTax" maxlength="8" inputmode="numeric"></label>
+        <label>聯絡人<input id="iContact" maxlength="30"></label>
+        <label>電話<input id="iPhone" maxlength="20"></label>
+        <label class="span2">地址<input id="iAddr" maxlength="100"></label>
+        <label class="span2">Email<input id="iEmail" maxlength="60"></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="box2"><legend>保險期間與保額</legend>
+      <div class="grid4">
+        <label>起日（民國）<input id="pFrom" maxlength="7" placeholder="1160101"></label>
+        <label>迄日（民國）<input id="pTo" maxlength="7" placeholder="1170101"></label>
+        <span class="hint" id="pDays"></span>
+      </div>
+      <div id="limitBox" class="grid4 mt"></div>
+      <div class="bar mt" id="limitBar">
+        <button type="button" id="btnBasic" class="secondary">帶入基本保額</button>
+        <button type="button" id="btnLegal" class="secondary">帶入法定最低保額</button>
+        <span id="legalNote" class="hint"></span>
+      </div>
+    </fieldset>
+
+    <!-- A 處所型：公共意外 -->
+    <fieldset class="box2 tplPL"><legend>營業處所</legend>
+      <div class="wrap"><table class="t edit" id="siteTbl"><thead><tr>
+        <th>#</th><th>處所名稱</th><th>縣市</th><th>行業</th><th class="n">面積㎡</th><th class="n">員工數</th><th class="n">年營業額(萬)</th>
+        <th>消防</th><th class="n">車位</th><th class="n">泳池</th><th class="n">招牌</th><th></th></tr></thead><tbody></tbody></table></div>
+      <button type="button" id="btnAddSite" class="secondary mt">＋ 新增處所</button>
+    </fieldset>
+    <fieldset class="box2 tplPL"><legend>附加條款</legend><div id="riderBox" class="riders"></div></fieldset>
+
+    <!-- A 處所型：電梯 -->
+    <fieldset class="box2 tplEL"><legend>電梯明細</legend>
+      <div class="wrap"><table class="t edit" id="elTbl"><thead><tr>
+        <th>#</th><th>電梯編號／位置</th><th>用途類別</th><th class="n">服務樓層數</th><th class="n">載客人數</th><th></th></tr></thead><tbody></tbody></table></div>
+      <button type="button" id="btnAddEl" class="secondary mt">＋ 新增電梯</button>
+    </fieldset>
+
+    <!-- B 人員名冊型 -->
+    <fieldset class="box2 tplEM tplEC"><legend>員工名冊 <span class="hint" id="staffCount"></span></legend>
+      <p class="hint" id="staffHint"></p>
+      <div class="bar">
+        <button type="button" id="btnPaste" class="secondary">從 Excel 貼上</button>
+        <label class="filebtn secondary">匯入 CSV<input type="file" id="csvFile" accept=".csv,text/csv" hidden></label>
+        <button type="button" id="btnTpl" class="secondary">下載名冊範本</button>
+        <button type="button" id="btnAddStaff" class="secondary">＋ 新增一位</button>
+        <button type="button" id="btnClrStaff" class="secondary">清空名冊</button>
+      </div>
+      <div class="wrap staffwrap"><table class="t edit" id="staffTbl"><thead></thead><tbody></tbody></table></div>
+    </fieldset>
+
+    <fieldset class="box2"><legend>自負額與試算</legend>
+      <div class="bar">
+        <label id="dedWrap">每一事故自負額 <select id="qDed"></select></label>
+        <button type="button" id="btnCalc">試算</button>
+        <button type="button" id="btnSave" class="secondary">存報價單</button>
+      </div>
+      <div id="calcBox"></div>
+    </fieldset>
+  </section>
+
+  <!-- 核保 -->
+  <section class="panel hidden" id="tab-uw">
+    <p class="hint">業務送核保的報價單。核保通過可調整保費；拒保要輸入原因。</p>
+    <div id="uwBox"></div>
+  </section>
+
+  <!-- 費率參數 -->
+  <section class="panel hidden" id="tab-param">
+    <p class="hint">費率參數有版本：修改時另存「草稿」，確認後設定生效日。報價單會記錄當時使用的版本。標示「測試參數」者待精算核定。</p>
+    <div id="paramBox"></div>
+  </section>
+</main>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="box">
+    <div class="mhead"><span id="mTitle"></span><button type="button" class="x" id="mClose" aria-label="關閉">✕</button></div>
+    <div id="mBody" class="mbody"></div>
+  </div>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
