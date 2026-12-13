@@ -42,8 +42,10 @@
       <label>商品 <select id="qProduct"></select></label>
       <span id="qNo" class="hint"></span>
       <span class="grow"></span>
+      <button type="button" id="btnCase" class="secondary">匯入測試案例</button>
       <button type="button" id="btnClear" class="secondary">清空重填</button>
     </div>
+    <div id="caseBox"></div>
     <p class="hint" id="qProdNote"></p>
 
     <fieldset class="box2"><legend>要保人（被保險人）</legend>
@@ -131,6 +133,7 @@
 </div>
 <div id="toast" class="toast hidden" role="status"></div>
 
+<script src="/caseparse.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

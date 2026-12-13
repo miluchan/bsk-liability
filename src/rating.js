@@ -70,7 +70,7 @@ const DEFAULT_PARAMS = {
       { code: 'FOOD', name: '食品中毒責任附加條款', calc: 'pct', rate: 0.1 },
       { code: 'PARK', name: '停車場責任附加條款', calc: 'per', field: 'parking', unit: '車位', rate: 60 },
       { code: 'POOL', name: '游泳池責任附加條款', calc: 'per', field: 'pools', unit: '座', rate: 3000 },
-      { code: 'TENANT', name: '建築物承租人火災責任附加條款', calc: 'limit', rate: 0.0003, limit_label: '保險金額（萬元）' },
+      { code: 'TENANT', name: '建築物承租人火災責任附加條款', calc: 'limit', rate: 0.0003, limit_label: '保險金額（萬元）', max_limit: 20000, sanity_limit: 1000000 },
       { code: 'SIGN', name: '廣告看板及招牌責任附加條款', calc: 'per', field: 'signs', unit: '面', rate: 800 },
       { code: 'EMPPROP', name: '受僱人財物責任附加條款', calc: 'fixed', rate: 500 },
     ],
@@ -297,7 +297,9 @@ function calcPL(input, params) {
     } else if (def.calc === 'limit') {
       const lim = Number(c.limit);
       if (!(lim > 0)) out.errors.push(`${def.name}：請輸入${def.limit_label}`);
-      amt = r0(lim * 10000 * def.rate * sf.factor);
+      else if (lim > (def.sanity_limit || 1000000)) out.errors.push(`${def.name}：保額 ${lim} 萬元（${(lim / 10000).toLocaleString()} 億元）不合理，保額以「萬元」為單位，請確認`);
+      else if (def.max_limit && lim > def.max_limit) out.uw.push(`${def.name}：保額 ${lim} 萬元超過自動報價上限 ${def.max_limit} 萬元`);
+      amt = lim > 0 && lim <= (def.sanity_limit || 1000000) ? r0(lim * 10000 * def.rate * sf.factor) : null;
     } else amt = r0(def.rate * sf.factor);
     out.riders.push({ code: def.code, name: def.name, premium: amt, limit: c.limit ?? null });
     if (amt !== null) riderSum += amt;

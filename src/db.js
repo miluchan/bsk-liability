@@ -49,7 +49,18 @@ async function init() {
       seeded.push(g);
     }
   }
-  return { ok: true, seeded };
+  // v0.2：承租人火災附加條款加上保額上限（自動報價 2 億、合理上限 100 億）；舊參數另存新版本生效，不改原版本
+  const upgraded = [];
+  const { params, vers } = await activeParams();
+  const ten = (params.PL.riders || []).find((r) => r.code === 'TENANT');
+  if (ten && ten.max_limit === undefined) {
+    const np = { ...params.PL, riders: params.PL.riders.map((r) => (r.code === 'TENANT' ? { ...r, max_limit: 20000, sanity_limit: 1000000 } : r)) };
+    const [v] = await q('SELECT COALESCE(max(version), 0) + 1 AS v FROM lb_param WHERE grp = $1', ['PL']);
+    await q(`INSERT INTO lb_param (grp, version, eff_date, status, params, note, created_by) VALUES ('PL', $1, $2, '生效', $3, $4, 'init')`,
+      [Number(v.v), taipeiToday(), np, `由 v${vers.PL} 加入承租人火災保額上限（2 億送核保）`]);
+    upgraded.push(`PL v${v.v}`);
+  }
+  return { ok: true, seeded, upgraded };
 }
 
 /** 目前生效的參數（各群組：生效日 ≤ 今天的最新生效版本） */

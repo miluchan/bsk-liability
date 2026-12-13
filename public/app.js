@@ -37,7 +37,7 @@
   const empty = (msg) => `<div class="empty">${esc(msg)}</div>`;
   const tag = (s) => `<span class="tag ${esc(s)}">${esc(s)}</span>`;
   function modal(title, html, wide) {
-    $('mTitle').textContent = title; $('mBody').innerHTML = html;
+    $('mTitle').textContent = title; $('mBody').innerHTML = html; $('mBody').onclick = null;
     document.querySelector('#modal .box').classList.toggle('wide', Boolean(wide));
     $('modal').classList.remove('hidden');
   }
@@ -140,7 +140,7 @@
     S.riders = {};
     applyProduct(grp() !== lastGrp); lastGrp = grp();
   });
-  $('btnClear').onclick = () => { if (confirm('清空目前輸入的內容？')) resetForm(false); };
+  $('btnClear').onclick = () => { if (confirm('清空目前輸入的內容？')) { resetForm(false); $('caseBox').innerHTML = ''; } };
   $('btnBasic').onclick = () => { document.querySelectorAll('#limitBox .lim').forEach((i) => { i.value = P().basic[i.dataset.k]; }); };
 
   function readLimits() {
@@ -223,8 +223,15 @@
       const on = S.riders[r.code];
       const desc = r.calc === 'pct' ? `主保費 ${r.rate * 100}%` : r.calc === 'per' ? `每${r.unit} ${num(r.rate)} 元（數量填在處所）` : r.calc === 'limit' ? `保額 × ${r.rate}` : `${num(r.rate)} 元`;
       return `<label><input type="checkbox" data-r="${r.code}" ${on ? 'checked' : ''}> ${esc(r.name)} <small>${esc(desc)}</small>
-        ${r.calc === 'limit' ? `<input class="num" data-rl="${r.code}" placeholder="${esc(r.limit_label)}" value="${esc(on && on.limit ? on.limit : '')}">` : ''}</label>`;
+        ${r.calc === 'limit' ? `<input class="num" data-rl="${r.code}" inputmode="numeric" placeholder="保險金額" value="${esc(on && on.limit ? on.limit : '')}"> 萬元 <small class="conv" data-cv="${r.code}">${esc(wanText(on && on.limit))}</small>` : ''}</label>`;
     }).join('');
+  }
+  /** 萬元 → 「＝ 1 億 2,000 萬元」，避免把元當萬元輸入 */
+  function wanText(v) {
+    const n = Number(v);
+    if (!(n > 0)) return '';
+    const yi = Math.floor(n / 10000), w = n % 10000;
+    return `＝ ${yi ? `${num(yi)} 億` : ''}${w ? ` ${num(w)} 萬` : ''}元${n > 1000000 ? '（請確認單位）' : ''}`;
   }
   $('riderBox').addEventListener('input', (e) => {
     const c = e.target.dataset.r || e.target.dataset.rl;
@@ -232,6 +239,7 @@
     const box = $('riderBox').querySelector(`[data-r="${c}"]`);
     const lim = $('riderBox').querySelector(`[data-rl="${c}"]`);
     if (e.target.dataset.rl && e.target.value) box.checked = true;
+    if (e.target.dataset.rl) $('riderBox').querySelector(`[data-cv="${c}"]`).textContent = wanText(e.target.value);
     S.riders = { ...S.riders };
     if (box.checked) S.riders[c] = { code: c, ...(lim ? { limit: Number(lim.value) || null } : {}) }; else delete S.riders[c];
   });
@@ -425,6 +433,103 @@
     if (q.result) $('calcBox').innerHTML = resultHtml(q.result, g);
     showTab('new');
   }
+
+  // ═════════ 測試案例匯入（Output Function：案例文字 → 報價畫面） ═════════
+  let CASES = [];
+  const caseMeta = () => ({ products: META.products, params: META.params });
+  function checkHtml(chk) {
+    if (!chk.length) return '<p class="hint">案例沒有 [預期結果]，只帶入資料。</p>';
+    const ok = chk.every((x) => x.ok);
+    return `<div class="chk ${ok ? 'pass' : 'fail'}"><b>${ok ? '✔ 符合預期' : '✘ 與預期不符'}</b>
+      <table class="t mt"><thead><tr><th>檢核項目</th><th>預期</th><th>實際</th><th class="c">結果</th></tr></thead><tbody>
+      ${chk.map((x) => `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.item)}</td><td>${esc(x.expect === null ? '（無）' : x.expect)}</td><td>${esc(x.actual === null || x.actual === undefined ? '（無）' : x.actual)}</td><td class="c">${x.ok ? '✔' : '✘'}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }
+  function parseMsgs(c) {
+    return (c.errors.length ? `<ul class="msgs err">${c.errors.map((x) => `<li>案例解析：${esc(x)}</li>`).join('')}</ul>` : '')
+      + (c.warnings.length ? `<ul class="msgs uw">${c.warnings.map((x) => `<li>案例解析：${esc(x)}</li>`).join('')}</ul>` : '');
+  }
+  /** 帶入畫面 → 試算 → 比對預期 */
+  async function applyCase(c) {
+    if (!c.product) { toast(c.errors.join('；') || '案例沒有商品', true); return; }
+    loadIntoForm({ id: null, quote_no: '', status: '', product: c.product, insured: c.insured, input: c.input, result: null });
+    $('caseBox').innerHTML = `<p><b>案例：</b>${esc(c.name)}</p>${parseMsgs(c)}`;
+    if (c.errors.length) return;
+    await new Promise((r) => setTimeout(r, 50));
+    const d = await post({ op: 'calc', product: $('qProduct').value, input: collect() }); // 用畫面上的值計價，驗證「帶入」也正確
+    $('calcBox').innerHTML = resultHtml(d.result, grp());
+    $('caseBox').innerHTML += checkHtml(CaseParse.compare(c.expect, d.result));
+    $('caseBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const show = (v) => (v === null || v === undefined ? '（無）' : v);
+  function failText(chk) {
+    const bad = chk.filter((y) => !y.ok);
+    return bad.length ? bad.map((y) => `${y.item}：預期 ${show(y.expect)}，實際 ${show(y.actual)}`).join('；') : '沒有預期結果';
+  }
+  /** 批次：每個案例送後端試算（不存檔）並比對 */
+  async function runAll(btn) {
+    const rows = [];
+    for (const [i, c] of CASES.entries()) {
+      btn.textContent = `執行中 ${i + 1}/${CASES.length}…`;
+      if (c.errors.length) { rows.push({ c, i, chk: [{ item: '案例解析', expect: '', actual: c.errors.join('；'), ok: false }] }); continue; }
+      try {
+        const d = await post({ op: 'calc', product: c.product, input: c.input });
+        rows.push({ c, i, chk: CaseParse.compare(c.expect, d.result), r: d.result });
+      } catch (e) { rows.push({ c, i, chk: [{ item: 'API', expect: '', actual: e.message, ok: false }] }); }
+    }
+    btn.textContent = '全部執行';
+    const pass = rows.filter((x) => x.chk.length && x.chk.every((y) => y.ok)).length;
+    $('caseRun').innerHTML = `<p><b>通過 ${pass} / ${rows.length}</b></p><table class="t"><thead><tr><th>案例</th><th>狀態</th><th class="n">保費</th><th>結果</th><th></th></tr></thead><tbody>
+      ${rows.map((x) => { const ok = x.chk.length && x.chk.every((y) => y.ok); return `<tr class="${ok ? '' : 'bad'}"><td>${esc(x.c.name)}</td><td>${esc(x.r ? x.r.status : '')}</td><td class="n">${num(x.r && x.r.premium)}</td>
+        <td>${ok ? '✔ 通過' : `✘ ${esc(failText(x.chk))}`}</td>
+        <td><button type="button" class="small" data-ci="${x.i}">帶入畫面</button></td></tr>`; }).join('')}</tbody></table>`;
+    const csvRows = [['案例', '通過', '狀態', '保費', '不符項目']].concat(rows.map((x) => [x.c.name, x.chk.length && x.chk.every((y) => y.ok) ? 'Y' : 'N', x.r ? x.r.status : '', x.r ? x.r.premium : '', x.chk.filter((y) => !y.ok).map((y) => `${y.item}:${y.expect}/${y.actual}`).join('；')]));
+    $('caseCsv').classList.remove('hidden');
+    $('caseCsv').onclick = () => download(`測試結果_${roc(taipei())}.csv`, '﻿' + csvRows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'));
+  }
+  $('btnCase').onclick = () => {
+    modal('匯入測試案例', `<p class="hint">貼上依畫面段落撰寫的案例文字（可由 AI 產生），或選擇 .txt 檔。多個案例用 <code>[案例 名稱]</code> 分隔；<code>[預期結果]</code> 之後寫預期狀態、保費等，帶入後會自動試算並比對。只試算，不存報價單。</p>
+      <div class="bar"><label class="filebtn secondary">選擇案例檔<input type="file" id="caseFile" accept=".txt,text/plain" hidden></label>
+        <button type="button" class="secondary" id="caseSample">範例格式</button></div>
+      <textarea id="caseTxt" class="json" style="min-height:260px"></textarea>
+      <div class="acts"><button type="button" class="primary" id="caseParse">解析</button></div>
+      <div id="caseList"></div><div class="bar mt"><button type="button" id="caseAll" class="hidden">全部執行</button><button type="button" id="caseCsv" class="secondary hidden">下載測試結果 CSV</button></div><div id="caseRun"></div>`, true);
+    $('caseFile').onchange = async (e) => { const f = e.target.files[0]; if (f) $('caseTxt').value = await f.text(); };
+    $('caseSample').onclick = () => {
+      $('caseTxt').value = `[案例 TC01 一般零售店]
+商品: PL01 營業處所公共意外責任保險
+要保人（被保險人）: 藍天文具行、12345678、王小明、02-12345678、新北市板橋區文化路1號、abc@example.com
+保險期間與保額: 1160101、1170101、100、400、100、1000
+營業處所:
+1.本店、新北市、一般零售店舖、80、5、500、自動灑水、0、0、2
+附加條款: 廣告看板及招牌責任附加條款、建築物承租人火災責任附加條款(保額:5000萬)
+自負額與試算: 2500
+[預期結果]
+# 11414 × 灑水 0.95 = 10843；招牌 2 面 × 800 = 1600；承租人火災 5000 萬 × 10000 × 0.0003 = 15000
+狀態: 可投保
+主保費: 10843
+附加條款保費: 廣告看板及招牌責任附加條款=1600、建築物承租人火災責任附加條款=15000
+保費: 27443
+`;
+    };
+    $('caseParse').onclick = () => {
+      CASES = CaseParse.parse($('caseTxt').value, caseMeta());
+      if (!CASES.length) { toast('沒有讀到案例', true); return; }
+      $('caseList').innerHTML = `<table class="t mt"><thead><tr><th>#</th><th>案例</th><th>商品</th><th>預期</th><th>解析</th><th></th></tr></thead><tbody>
+        ${CASES.map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.name)}</td><td>${esc(c.product || '')}</td><td>${esc([c.expect.status, c.expect.premium !== undefined ? num(c.expect.premium) : ''].filter(Boolean).join(' '))}</td>
+          <td>${c.errors.length ? `<span class="bad">${esc(c.errors.join('；'))}</span>` : c.warnings.length ? `<span class="mini">${esc(c.warnings.join('；'))}</span>` : '正常'}</td>
+          <td><button type="button" class="small primary" data-ci="${i}">帶入畫面</button></td></tr>`).join('')}</tbody></table>`;
+      $('caseAll').classList.toggle('hidden', CASES.length < 1);
+      $('caseRun').innerHTML = '';
+    };
+    $('caseAll').onclick = (e) => busy(e.target, () => runAll(e.target));
+    $('mBody').onclick = (e) => {
+      const i = e.target.dataset.ci;
+      if (i === undefined) return;
+      closeModal();
+      applyCase(CASES[Number(i)]).catch((err) => toast(err.message, true));
+    };
+  };
 
   // ═════════ 報價單清單 ═════════
   async function loadList() {
